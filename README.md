@@ -1,0 +1,83 @@
+# Driving for Dollars (prototype) for The CAZA Group
+
+A simple phone web app: drive, **say or type the address (or tap "📍 I'm here")**, tap what's wrong with the house, hit **SAVE**.
+The app plots it on a map, pulls free county tax data, gives one-tap Street View / Zillow / county-record links,
+and builds a letter or a 3-letter campaign with print-ready PDFs. Export everything to CSV.
+
+## Run it
+```bash
+cd /workspace/driving-for-dollars
+npm install          # only needed for the test script (puppeteer-core); the app itself has no deps
+node server.js       # -> http://localhost:8080
+node test-e2e.js     # optional: phone-width smoke test, writes screenshots + sample PDF/CSV
+```
+**On a phone:** the mic (Web Speech API) and GPS only work over **HTTPS** (or localhost). To use it in the car, host it
+somewhere with HTTPS (any static host + a tiny Node host for `server.js`, e.g. Render/Fly/Railway, or a Cursor/Vercel deploy).
+Voice works in Chrome (Android) and Safari (iOS). If voice isn't available, the typed box and 📍 button still work.
+
+## What's live today (free, no keys)
+| Feature | How |
+|---|---|
+| Voice/typed address, GPS "I'm here" | Web Speech API; OpenStreetMap Nominatim reverse geocode |
+| Distress tags, note, photo | stored on the phone (localStorage), survives refresh |
+| Map pins | Leaflet + OpenStreetMap |
+| **Fairfax County** record | open-data ArcGIS: parcel ID, **assessed value**, last sale date/price, year built, sq ft, beds/baths, county condition rating, link to iCARE (owner name is shown there) |
+| **Arlington County** record | datahub-v2 API: RPC, **assessed value**, year built, **owner mailing address** (flags out-of-state/absentee owners). Owner *name* is "Redacted" in the API |
+| Street View / Zillow / Directions | link-outs (no Google key, no Zillow scraping) |
+| Letters | 3 templates (`public/letters.js`), print-ready PDF (#10 double-window layout), mail queue with dates |
+| Export | list CSV + campaign-schedule CSV |
+
+Other counties (Loudoun, Prince William, Alexandria, MD, DC): the pin and links work; owner/value show
+"needs data source" until a county adapter or a paid data feed is added. Owner name can be typed in by hand.
+
+## Rob's decisions (Dec 2, 2026)
+- **Owner names, occupant phones, and mailing:** use Rob's existing **BatchLeads** account. BatchLeads has no public API (the API product is BatchData, a different company), so the app does not log into BatchLeads. **Export for BatchLeads** downloads a CSV with Property Street, Property City, Property State and Property Zip in separate columns. Import it in BatchLeads under My Lists → Import properties, then skip-trace and mail from there.
+- **Zestimate:** no Zillow API. Each house has an **Open on Zillow** link that opens that property on zillow.com.
+
+## Optional later (not needed for the BatchLeads workflow)
+| Feature | Notes |
+|---|---|
+| Send letters from this app itself | Lob adapter is built (`server.js /api/mail`). Not connected. BatchLeads can mail the imported list instead. |
+| Automatic skip trace inside this app | Would need a BatchData key. Not connected. |
+
+
+## Reston street coverage (driver tracking) — added Dec 12, 2026
+Tabs: **🛣️ Reston** (driver mode) and **📊 Admin** (Rob's dashboard).
+
+**Data (all real, public, no key):** built by `node scripts/build-reston-data.js` from Fairfax County GIS open data
+(ArcGIS org `ioennV6PpG5Xodq0`): `Master_Address_Repository` (addresses + parcel PINs), `Tax_Administration_Real_Estate_Parcels_Data`
+(land-use code → SFH / townhome / condo), `Tax_Administration_Real_Estate_Legal_Data` (condo property names), `Roadways` (street centerlines),
+and the Reston CDP boundary (U.S. Census 2020, `Census_2020_Designated_Places`). Output: `public/data/reston-*.json`. Counts and rules are in `public/data/reston-meta.json`.
+
+**Driver mode:** name + zone → ▶ Start. GPS (`watchPosition`) + Screen Wake Lock. Breadcrumbs are saved on the phone first and uploaded
+every 8 s (or when signal returns). Street segments turn green when ≥70% of the segment was passed within 22 m (either direction).
+Tap any house pin → tags/photo/note → 🚩 Flag (goes into the List tab, BatchLeads export and letters). 🧪 Simulate drive runs a test driver over real Reston roads.
+
+**Proof:** the server re-computes coverage from the raw GPS points it received (`public/coverage.js`, same code as the phone) and only
+counts those segments in Admin. Raw tracks are kept per session in `data-store/sessions/*.json` (driver, timestamps, accuracy).
+
+**Admin:** overall % and miles, zone progress + assignment, searchable driven/missed street list, session log with ▶ Replay, flagged homes with
+Zillow links and **Export flagged homes for BatchLeads**. Simulated drives are hidden unless "include simulated drives" is ticked; 🧹 removes them.
+
+**Tests:** `node test-reston.js` (real `watchPosition` path; deletes its own session) and `node test-reston-sim.js` (simulation + admin screenshots).
+
+### Testing from a phone (HTTPS is required for GPS, mic and Wake Lock)
+- Quickest: on a laptop running `node server.js`, run `npx localtunnel --port 8080` or `cloudflared tunnel --url http://localhost:8080` (free) and open the https URL on the phone.
+- Lasting: deploy the folder to Render / Railway / Fly.io as a Node web service (`node server.js`) with a persistent disk for `data-store/`.
+  A static host (Netlify/Vercel static) works for driving, but Admin then only shows that phone's data.
+- iPhone: Safari supports Wake Lock from iOS 16.4; keep the app in the foreground while driving (browsers pause GPS in the background).
+
+## Compliance notes (high level, not legal advice)
+- **Calls/texts:** scrub skip-traced numbers against the National DNC list and your internal DNC; TCPA restricts autodialed/prerecorded calls and texts to cell phones without consent. Virginia has its own telephone solicitation law. Talk to counsel before dialing or texting at scale.
+- **Mail:** you're a licensee. If you mail as a buyer, check Virginia's licensee-disclosure rules for the letter wording.
+- **Zillow:** link-out only. Don't scrape. Zestimates via Bridge are display-only.
+
+## Files
+- `public/index.html`, `public/app.js`: UI and logic
+- `public/lookup.js`: geocoding + Fairfax/Arlington adapters
+- `public/letters.js`: letter wording + PDF
+- `public/config.js`: sender name/address/phone (footer: 11600 Sunrise Valley Dr, Suite 470; phone (703) 539-5534, swap to 703-587-0995 on Rob's say-so), distress tags, campaign timing
+- `public/reston.js`, `public/coverage.js`: Reston driver mode, admin, coverage matcher
+- `scripts/build-reston-data.js`: rebuilds Reston data from Fairfax GIS
+- `server.js`: static server + key-holding proxy for Lob / skip trace / AVM
+- `screenshots-and-samples/`: phone screenshots, sample letter PDF, queue PDF, CSVs (2 TEST entries, not real distress observations)

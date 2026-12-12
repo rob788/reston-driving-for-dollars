@@ -1,0 +1,9 @@
+node_modules/
+.env
+server.log
+screenshots-and-samples/
+reston-data/
+data-store/
+!public/data/
+letter-design/
+reference/

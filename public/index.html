@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>Driving for Dollars</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🚗%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.Default.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">🚗 Driving for Dollars</div>
+  <div class="count" id="countBadge">0 homes</div>
+</header>
+
+<main>
+  <!-- DRIVE -->
+  <section id="tab-drive" class="tab active">
+    <div class="card">
+      <label class="big-label" for="addr">1. Address</label>
+      <div class="row">
+        <button id="micBtn" class="btn btn-mic" type="button">🎤 Say it</button>
+        <button id="gpsBtn" class="btn btn-gps" type="button">📍 I'm here</button>
+      </div>
+      <input id="addr" class="addr-input" type="text" autocomplete="off" placeholder="Or type: 1234 Main St, Reston VA">
+      <div id="micStatus" class="hint"></div>
+    </div>
+
+    <div class="card">
+      <div class="big-label">2. What do you see? <span class="sub">(tap all that apply)</span></div>
+      <div id="tagGrid" class="tag-grid"></div>
+    </div>
+
+    <div class="card">
+      <div class="big-label">3. Photo &amp; note <span class="sub">(optional)</span></div>
+      <label class="btn btn-photo" for="photoIn">📷 Take photo</label>
+      <input id="photoIn" type="file" accept="image/*" capture="environment" hidden>
+      <img id="photoPreview" class="photo-preview" alt="" hidden>
+      <input id="noteIn" class="note-input" type="text" placeholder="Quick note (e.g. car on blocks)">
+    </div>
+
+    <button id="saveBtn" class="btn btn-save" type="button">✅ SAVE THIS HOUSE</button>
+    <div id="saveMsg" class="save-msg" aria-live="polite"></div>
+  </section>
+
+  <!-- MAP -->
+  <section id="tab-map" class="tab">
+    <div id="map"></div>
+  </section>
+
+  <!-- LIST -->
+  <section id="tab-list" class="tab">
+    <div class="list-actions">
+      <button id="csvBtn" class="btn btn-small">⬇️ Export CSV</button>
+      <button id="batchBtn" class="btn btn-small">📤 Export for BatchLeads</button>
+      <button id="campAllBtn" class="btn btn-small">✉️ Campaign for all not yet mailed</button>
+    </div>
+    <div id="listWrap"></div>
+    <div class="list-footer">
+      <button id="sampleBtn" class="btn btn-ghost">Load 2 labeled TEST rows</button>
+      <button id="clearBtn" class="btn btn-ghost danger">Clear all data</button>
+    </div>
+  </section>
+
+
+  <!-- RESTON DRIVER MODE -->
+  <section id="tab-reston" class="tab">
+    <div class="card rcard">
+      <div class="row2">
+        <input id="rDriver" class="field-input" placeholder="Driver name" autocomplete="name">
+        <select id="rZone" class="field-input"></select>
+      </div>
+      <div class="row2">
+        <button id="rStart" class="btn btn-go">▶ Start drive</button>
+        <button id="rPause" class="btn btn-pause" hidden>❚❚ Pause</button>
+        <button id="rResume" class="btn btn-go" hidden>▶ Resume</button>
+        <button id="rEnd" class="btn btn-end" hidden>■ End</button>
+        <button id="rSim" class="btn btn-sim">🧪 Simulate drive</button>
+      </div>
+      <div id="rStats" class="rstats"></div>
+      <div id="rZoneBar"></div>
+      <div class="rline"><span id="rLive" class="live"></span><span id="rWake"></span><span id="rSync"></span></div>
+      <div id="rStatus" class="hint"></div>
+    </div>
+    <div class="maptools">
+      <label><input type="checkbox" id="rFollow" checked> Follow me</label>
+      <button id="rLocate" class="btn btn-tiny">📍</button>
+      <button id="rCondos" class="btn btn-tiny">🏢 Show condos</button>
+      <span class="legend"><i class="lg gray"></i>not driven <i class="lg green"></i>driven <i class="hp hp-S"></i>SFH <i class="hp hp-T"></i>townhome</span>
+    </div>
+    <div id="rmap"></div>
+    <div class="hint">Tap any house pin to flag it. Zoom in to see individual homes.</div>
+  </section>
+
+  <!-- ADMIN / OWNER -->
+  <section id="tab-admin" class="tab">
+    <div class="card"><div class="big-label">Reston coverage</div><div id="aOverall"></div>
+      <div class="row2" style="margin-top:8px"><label class="hint"><input type="checkbox" id="aSim"> include simulated drives</label>
+      <button id="aRefresh" class="btn btn-tiny">↻ Refresh</button><button id="aClearSim" class="btn btn-tiny">🧹 Clear simulated</button></div></div>
+    <div class="card"><div class="big-label">Zones</div><div id="aZones"></div></div>
+    <div class="card"><div class="big-label">Coverage map</div><div id="amap"></div><div id="aReplayInfo" class="hint"></div></div>
+    <div class="card"><div class="big-label">Streets <span id="aStreetCount" class="sub"></span></div>
+      <input id="aStreetQ" class="field-input" placeholder="Search a street (e.g. Glade)">
+      <div class="row2" style="margin-top:8px"><select id="aStreetF" class="field-input"><option value="">All</option><option value="missed">Missed / not finished</option><option value="partial">Partly driven</option><option value="driven">Fully driven</option></select><select id="aStreetZone" class="field-input"></select></div>
+      <div id="aStreets" class="slist"></div></div>
+    <div class="card"><div class="big-label">Driver sessions</div><div id="aSessions"></div></div>
+    <div class="card"><div class="big-label">Flagged properties</div><button id="aExport" class="btn btn-small" style="width:100%;margin-bottom:8px">📤 Export flagged homes for BatchLeads (CSV)</button><div id="aFlags"></div></div>
+    <div class="card hint" id="aSources">Streets, addresses and property types: Fairfax County GIS open data. Boundary: Reston CDP (U.S. Census 2020).</div>
+  </section>
+  <!-- MAIL QUEUE -->
+  <section id="tab-mail" class="tab">
+    <div class="card">
+      <div class="big-label">Mail queue</div>
+      <div id="mailMode" class="hint"></div>
+    </div>
+    <div id="mailWrap"></div>
+  </section>
+</main>
+
+<!-- DETAIL SHEET -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-inner">
+    <button id="sheetClose" class="sheet-close" aria-label="Close">✕</button>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+
+
+<!-- FLAG A RESTON HOUSE -->
+<div id="flagSheet" class="sheet" hidden>
+  <div class="sheet-inner">
+    <h2 id="fAddr" style="margin:4px 0"></h2><div id="fMeta" class="hint"></div>
+    <div class="linkrow" style="margin:10px 0"><a id="fStreet" class="linkbtn" target="_blank" rel="noopener">👀 Street View</a><a id="fZillow" class="linkbtn" target="_blank" rel="noopener">🏠 Zillow</a></div>
+    <div class="big-label">What needs work?</div>
+    <div id="fTags" class="tag-grid"></div>
+    <label class="btn btn-photo" for="fPhoto" style="margin-top:10px">📷 Add photo</label>
+    <input id="fPhoto" type="file" accept="image/*" capture="environment" hidden>
+    <img id="fPhotoPrev" class="photo-preview" alt="" hidden>
+    <input id="fNote" class="note-input" placeholder="Note (optional)">
+    <button id="fSave" class="btn btn-save" style="margin-top:12px">🚩 FLAG THIS HOUSE</button>
+    <button id="fCancel" class="btn btn-ghost">Cancel</button>
+  </div>
+</div>
+<nav class="bottomnav">
+  <button data-tab="reston">🛣️<span>Reston</span></button>
+  <button data-tab="drive" class="active">🚗<span>Drive</span></button>
+  <button data-tab="map">🗺️<span>Map</span></button>
+  <button data-tab="list">📋<span>List</span></button>
+  <button data-tab="mail">✉️<span>Mail</span></button>
+  <button data-tab="admin">📊<span>Admin</span></button>
+</nav>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet.markercluster.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="config.js"></script>
+<script src="lookup.js"></script>
+<script src="letters.js"></script>
+<script src="app.js"></script>
+<script src="coverage.js"></script>
+<script src="reston.js"></script>
+</body>
+</html>
