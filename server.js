@@ -27,6 +27,7 @@ const R_META = readJ(path.join(DATA, "reston-meta.json"), null), R_STREETS = rea
 const R_INDEX = COV.buildIndex(R_STREETS), SEG = new Map(R_STREETS.map(s => [s.id, s]));
 const LOBMAIL = require("./lob.js")({ STORE });
 const PARCEL = require("./parcel.js")({ STORE, homes: R_HOMES, condos: R_CONDOS });
+const SIGNALS = require("./signals.js")({ STORE, homes: R_HOMES, condos: R_CONDOS, ags: PARCEL.ags });
 const sessions = new Map(); // id -> {meta, points, tracker}
 fs.readdirSync(SDIR).filter(f => f.endsWith(".json")).forEach(f => { const s = readJ(path.join(SDIR, f)); if (s && s.id) loadSession(s); });
 function loadSession(s) { const tr = COV.Tracker(R_INDEX); (s.points || []).forEach(p => tr.add(p[0], p[1], p[2], p[3])); s.verified = tr.state.done; sessions.set(s.id, { s, tr }); return sessions.get(s.id); }
@@ -82,7 +83,11 @@ const server = http.createServer(async (req, res) => {
     // ---------- direct mail via Lob (all endpoints except /status are behind ADMIN_PASSWORD) ----------
     if (u.pathname.startsWith("/api/mail/")) return LOBMAIL.handle(req, res, u);
 
+    // ---------- distress signals (public notices; cached in data-store, refilled on startup) ----------
+    if (u.pathname.startsWith("/api/signals")) return SIGNALS.handle(req, res, u, LOBMAIL.gate);
+
     if (u.pathname === "/api/skiptrace" && req.method === "POST") {
+      if (!LOBMAIL.gate(req, res)) return; // same ADMIN_PASSWORD as mail: skip-tracing spends money and returns personal data
       if (!BATCH) return send(res, 501, { error: "No skip-trace key configured (BATCHDATA_API_KEY)." });
       const { address } = await body(req);
       const [street, ...rest] = String(address).split(","); const c = splitCityLine(rest.join(",").trim()) || {};

@@ -125,3 +125,22 @@ Start with a `test_` key, send a few, check the PDF preview links, then swap in 
 - The Lob key never reaches the browser; the page sends the finished PDF to the server and the server talks to Lob.
 - The mail log lives in `data-store/mail-log.json` (gitignored). **Render's free plan wipes it on restart/redeploy.** The same history is also saved on each house record on your device, and Lob keeps every letter in your Lob dashboard. For a permanent server-side log, add a Render persistent disk mounted at `/opt/render/project/src/data-store` (paid) or move to a database later.
 - Tests (no Lob account needed): `node test-mail.js` (gate + Lob behavior against a local mock) and `node test-mail-ui.js` (phone-size UI against the mock).
+
+## Distress signals (`signals.js`) — pre-foreclosure and delinquent real-estate tax
+
+Free public notices, fetched by the server at runtime and shown on the map, the tax card, the condo summary and Admin.
+
+| Signal | Source | Refresh |
+|---|---|---|
+| Pre-foreclosure (trustee sale) | Samuel I. White, P.C. sales PDF (`siwpc.net/AutoUpload/Sales.pdf`), Rosenberg & Associates sales table, ForecloseVA Fairfax list (cross-check) | daily |
+| Delinquent real-estate tax | TACS Fairfax County notice page (`taxva.com/rs-tax-sales/fairfax-county-…`): Tax Map No. = parcel PIN, exact match | weekly |
+
+- **One fetch per source per refresh.** Rosenberg needs a browser User-Agent (otherwise it answers 406). TACS asks for a 10-second crawl delay; the redirect hop waits it out.
+- **Not used:** publicnoticevirginia.com (its terms ban scraping).
+- **Matching:** addresses are normalized (suffix/direction/unit) and matched to the Reston single-family/townhome parcels; condo-unit notices (and anything the local index can't place) are looked up in the county's address repository, then shown on the condo **building** card with the unit. Notices that are Reston-area but match nothing are listed in Admin → Distress signals so misses are visible.
+- **Lifecycle:** status is scheduled / cancelled / sold; after the sale date it shows "sale passed" for 30 days, then drops. Cancelled sales get no map ring (the card still says so).
+- **Map:** ⚠️ red-orange ring = pre-foreclosure, `$` dark-yellow ring = delinquent tax; they coexist with blue (sold) and red (flagged) dots. "⚠️ Signals only" filters to homes with a signal.
+- **Data is never committed.** The cache is `data-store/signals.json` (gitignored). The free Render plan wipes it on restart, so the server refills it on startup and then on a timer. `GET /api/signals` serves the matched parcels; `POST /api/signals/refresh` (ADMIN_PASSWORD) forces a refresh.
+- The TACS notice lists owner names; the server does **not** store them.
+- `/api/skiptrace` is now behind the same `ADMIN_PASSWORD` as direct mail.
+- Tests: `node test-signals.js` (parsers + matching, synthetic fixtures), `node test-signals-ui.js` (phone-size UI against a seeded cache).

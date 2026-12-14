@@ -150,5 +150,5 @@ module.exports = function init({ STORE }) {
       return send(res, 404, { error: "unknown mail endpoint" });
     } catch (e) { return send(res, 500, { error: scrub(e.message) }); }
   }
-  return { handle, _test: { cleanTo, mailKey } };
+  return { handle, gate, _test: { cleanTo, mailKey } };
 };

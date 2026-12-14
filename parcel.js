@@ -205,5 +205,5 @@ module.exports = function init({ STORE, homes, condos }) {
   // refresh on startup if missing/older than 7 days (non-blocking) and re-check daily
   const tick = () => { if (!recentSales || Date.now() - recentSales.at > WEEK) refreshRecent(); };
   setTimeout(tick, 2000).unref(); setInterval(tick, DAY / 4).unref();
-  return { parcel, condo, recent, refreshRecent };
+  return { parcel, condo, recent, refreshRecent, ags };
 };

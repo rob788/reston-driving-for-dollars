@@ -123,3 +123,19 @@ select.field-input{appearance:auto}
 .mailbanner.test{background:#4c1d95;color:#ede9fe;border:2px dashed #a78bfa}.mailbanner.live{background:#14532d;color:#dcfce7}.mailbanner.off{background:#1e293b;color:#cbd5e1;border:1px solid var(--line)}
 #mailModal{z-index:3000}.btn[disabled]{opacity:.55;cursor:not-allowed}
 .mailrow a{color:#93c5fd}
+
+/* distress signals: ring + corner badge; coexists with blue (sold) and red (flagged) fills */
+.leaflet-marker-icon.hp{overflow:visible}
+.hp.hp-pf{box-shadow:0 0 0 3px #ea580c,0 0 3px 3px #000a!important}
+.hp.hp-tx{box-shadow:0 0 0 3px #a16207,0 0 3px 3px #000a!important}
+.hp.hp-pf.hp-tx{box-shadow:0 0 0 3px #ea580c,0 0 0 6px #a16207!important}
+.hp .sgb,.condo-pin .sgb{position:absolute;top:-9px;min-width:13px;height:13px;border-radius:7px;font-size:9px;line-height:13px;text-align:center;font-style:normal;font-weight:900;color:#fff;border:1px solid #fff;padding:0 1px;pointer-events:none}
+.hp .sgb.pf,.condo-pin .sgb.pf{right:-11px;background:#ea580c}.hp .sgb.tx,.condo-pin .sgb.tx{right:-11px;background:#a16207;top:2px}
+.hp .sgb.pf~.sgb.tx{right:-11px;top:4px}
+.condo-pin{position:relative;overflow:visible}
+.condo-pin .sgb{top:-4px}.condo-pin .sgb.pf{right:-6px}.condo-pin .sgb.tx{right:-6px;top:9px}
+.hp.lg-sg{display:inline-block;margin:0 3px 0 6px}.legend .hp.hp-pf,.legend .hp.hp-tx{box-shadow:0 0 0 2px #ea580c}.legend .hp.hp-tx{box-shadow:0 0 0 2px #a16207!important}
+.legend{flex-wrap:wrap}
+.badge.pf{background:#ea580c;color:#fff}.badge.tx{background:#a16207;color:#fff}.badge.ok{background:#14532d;color:#bbf7d0}
+.sgcard{border:1px solid #ea580c}.sgrow{font-size:14px;line-height:1.4;margin:5px 0}.sgrow.tx{color:#fde68a}.sgrow.pf{color:#fed7aa}
+.sgadm{padding:6px 0;border-bottom:1px solid #334155;font-size:14px}

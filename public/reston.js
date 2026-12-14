@@ -85,8 +85,8 @@
     homeMarkers = HOMES.map(h => { const mk = L.marker([h.lat, h.lon], { icon: icon(h.t) }); mk.on("click", () => openFlag(h)); mk._home = h; return mk; });
     homeCluster.addLayers(homeMarkers); loadRecent();
     dmap.addLayer(homeCluster);
-    condoLayer = L.layerGroup(CONDOS.map(c => L.marker([c.lat, c.lon], { icon: L.divIcon({ className: "condo-pin", html: "🏢", iconSize: [22, 22] }) })
-      .on("click", () => openCondo(c))));
+    condoMarkers = CONDOS.map(c => { const mk = L.marker([c.lat, c.lon], { icon: condoIcon(c) }).on("click", () => openCondo(c)); mk._condo = c; return mk; });
+    condoLayer = L.layerGroup(condoMarkers); loadSignals();
     flagLayer = L.layerGroup().addTo(dmap); drawFlags();
     trail = L.polyline([], { color: "#2563eb", weight: 3, opacity: .8 }).addTo(dmap);
     posMarker = L.circleMarker([0, 0], { radius: 9, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 });
@@ -170,8 +170,37 @@
   const dstr = iso => { if (!iso) return "—"; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); };
   const kv = rows => `<div class="kv">${rows.filter(r => r[1] != null && r[1] !== "").map(r => `<span>${esc(r[0])}</span><span>${esc(r[1])}</span>`).join("")}</div>`;
   const cardSkeleton = () => `<div class="tc-skel"></div><div class="tc-skel" style="height:80px"></div><div class="tc-skel"></div>`;
-  let RECENT = {}, onlySold = false, homeMarkers = [];
-  const hIcon = (t, sold, flagged) => L.divIcon({ className: "hp hp-" + t + (sold ? " hp-sold" : "") + (flagged ? " hp-flagged" : ""), iconSize: [16, 16] });
+  let RECENT = {}, onlySold = false, homeMarkers = [], condoMarkers = [];
+  // ---- distress signals (public notices): ring + badge on the dot. Coexists with blue (sold) and red (flagged) fills. ----
+  let SIG = { homes: {}, condos: {}, matched: [], unmatched: [], sources: {}, counts: {} }, onlySig = false, sigTries = 0;
+  const sigLive = x => x.state !== "cancelled"; // cancelled sales get no ring (still listed on the card)
+  const sigFlags = list => { const l = (list || []).filter(sigLive); return { pf: l.some(x => x.type === "preforeclosure"), tx: l.some(x => x.type === "delinquent") }; };
+  const sigFor = h => sigFlags(SIG.homes[h.pin]);
+  const sigKey = f => (f.pf ? "pf" : "") + (f.tx ? "tx" : "");
+  const sigHtml = f => (f.pf ? '<b class="sgb pf">\u26A0\uFE0F</b>' : "") + (f.tx ? '<b class="sgb tx">$</b>' : "");
+  const hIcon = (t, sold, flagged, sg) => L.divIcon({ className: "hp hp-" + t + (sold ? " hp-sold" : "") + (flagged ? " hp-flagged" : "") + (sg && sg.pf ? " hp-pf" : "") + (sg && sg.tx ? " hp-tx" : ""), iconSize: [16, 16], html: sg ? sigHtml(sg) : "" });
+  const sdate = iso => iso ? new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+  const srcLinks = l => (l.sources || []).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener" style="color:#93c5fd">${esc(x.name.replace(/ \(.*$/, ""))}</a>`).join(", ");
+  function sigLine(x) {
+    const u = x.unit ? ` (unit ${esc(x.unit)})` : "";
+    if (x.type === "preforeclosure") {
+      const st = x.state === "cancelled" ? `<b>sale cancelled</b> (was ${esc(sdate(x.saleDate))})` : x.state === "sold" ? `trustee sale held ${esc(sdate(x.saleDate))}, <b>sold</b>` : x.state === "sale passed" ? `<b>sale passed</b> ${esc(sdate(x.saleDate))} (outcome not confirmed)` : `trustee sale <b>${esc(sdate(x.saleDate))}</b>${x.saleTime ? " " + esc(x.saleTime.replace(/:00$/, "")) : ""}`;
+      return `<div class="sgrow pf">\u26A0\uFE0F <b>Pre-foreclosure${u}:</b> ${st}${x.firm ? ` (${esc(x.firm)})` : ""} [${srcLinks(x)}]</div>`;
+    }
+    return `<div class="sgrow tx">$ <b>Delinquent taxes${u}:</b> TACS notice ${x.noticeDate ? esc(sdate(x.noticeDate)) : ""}${x.amount ? ", " + esc(x.amount) : ""} [${srcLinks(x)}]${x.amount ? "" : ' <span class="tc-sm">(amount not shown on the notice)</span>'}</div>`;
+  }
+  function sigSection(list) {
+    if (!list || !list.length) return "";
+    return `<div class="tc sgcard"><div class="tc-h">Signals</div>${list.map(sigLine).join("")}<div class="tc-src" style="margin-top:6px">Public notices (trustee sale advertisements; delinquent-tax notice). Verify with the source before acting.</div></div>`;
+  }
+  const sigBadgeHtml = list => { const f = sigFlags(list); return (f.pf ? '<span class="badge pf">\u26A0\uFE0F Pre-foreclosure</span>' : "") + (f.tx ? '<span class="badge tx">$ Delinquent taxes</span>' : ""); }
+  async function loadSignals() {
+    try { const r = await fetch("/api/signals"); if (!r.ok) throw 0; const d = await r.json(); SIG = d; paintSold(); paintCondoSig(); if ($("#aSignals")) renderSignalsAdmin();
+      if (!d.asOf && ++sigTries <= 12) setTimeout(loadSignals, 15000); } // cold start: server is still fetching the public notices
+    catch { if (++sigTries <= 12) setTimeout(loadSignals, 15000); }
+  }
+  const condoIcon = c => { const f = sigFlags(SIG.condos[c.id]); return L.divIcon({ className: "condo-pin" + (f.pf ? " cp-pf" : f.tx ? " cp-tx" : ""), html: "🏢" + sigHtml(f), iconSize: [22, 22] }); };
+  function paintCondoSig() { (condoMarkers || []).forEach(mk => { const k = sigKey(sigFlags(SIG.condos[mk._condo.id])); if (mk._sig !== k) { mk._sig = k; mk.setIcon(condoIcon(mk._condo)); } }); }
   const flaggedIds = () => new Set(allFlags().map(f => f.homeId).filter(Boolean));
 
   function renderCard(d, h) {
@@ -180,8 +209,8 @@
     else if (o && o.absentee === false) badges.push('<span class="badge occ">🏡 Owner-occupied address</span>');
     if (rs) badges.push(`<span class="badge sold">💰 Sold ${esc(dstr(rs[0]))} · ${money(rs[1])}</span>`);
     if (o && o.nameWithheld) badges.push('<span class="badge info">Name withheld by owner</span>');
-    $("#fBadges").innerHTML = badges.join("");
-    const out = [];
+    $("#fBadges").innerHTML = badges.join("") + sigBadgeHtml(SIG.homes[h.pin]);
+    const out = []; const sgl = SIG.homes[h.pin]; if (sgl && sgl.length) out.push(sigSection(sgl));
     if (o) {
       const co = (o.coOwners || []).length ? `<div class="tc-sm">& ${esc(o.coOwners.join(" & "))}</div>` : "";
       out.push(`<div class="tc"><div class="tc-h">Owner</div><div class="tc-name">${o.name ? esc(o.name) : '<span class="tc-sm">Name withheld at owner\u2019s request</span>'}</div>${co}
@@ -227,21 +256,21 @@
     $("#fZillow").href = APP().zillowUrl({ address: h.a + ", Reston, VA " + h.z }); $("#fZillow").hidden = false;
     $("#fStreet").href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${h.lat}%2C${h.lon}`;
     $("#fCounty").href = "https://icare.fairfaxcounty.gov/ffxcare/datalets/datalet.aspx?mode=profileall&UseSearch=no&pin=" + encodeURIComponent(h.pin);
-    $("#fBadges").innerHTML = RECENT[h.pin] ? `<span class="badge sold">💰 Sold ${esc(dstr(RECENT[h.pin][0]))} · ${money(RECENT[h.pin][1])}</span>` : "";
+    $("#fBadges").innerHTML = (RECENT[h.pin] ? `<span class="badge sold">💰 Sold ${esc(dstr(RECENT[h.pin][0]))} · ${money(RECENT[h.pin][1])}</span>` : "") + sigBadgeHtml(SIG.homes[h.pin]);
     $("#flagSheet").hidden = false; $("#flagSheet .card-sheet").scrollTop = 0;
     loadCard(h);
   }
   async function openCondo(c) {
     flagHome = null; flagRec = null; const my = ++cardSeq; $("#fFlagBox").hidden = true; $("#fJump").hidden = true;
     $("#fAddr").textContent = c.name; $("#fMeta").textContent = `Condo property · ${c.a}, Reston, VA ${c.z} · ${c.units} units · ${c.buildings} building addresses`;
-    $("#fBadges").innerHTML = '<span class="badge info">Condo: units are separate owners, not a target</span>';
+    $("#fBadges").innerHTML = '<span class="badge info">Condo: units are separate owners, not a target</span>' + sigBadgeHtml(SIG.condos[c.id]);
     $("#fZillow").href = APP().zillowUrl({ address: c.a + ", Reston, VA " + c.z });
     $("#fStreet").href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c.lat}%2C${c.lon}`;
     $("#fCounty").href = "https://icare.fairfaxcounty.gov/ffxcare/search/commonsearch.aspx?mode=address";
     $("#taxCard").innerHTML = cardSkeleton(); $("#flagSheet").hidden = false; $("#flagSheet .card-sheet").scrollTop = 0;
     try {
       const r = await fetch("/api/condo/" + c.id), d = await r.json(); if (my !== cardSeq) return; if (!r.ok) throw new Error(d.error || r.status);
-      $("#taxCard").innerHTML = `<div class="tc"><div class="tc-h">All ${d.unitsAssessed} units · assessed ${esc(d.taxYear)}</div><div class="tc-big">${money(d.totalAssessed)}</div>
+      $("#taxCard").innerHTML = sigSection(SIG.condos[c.id]) + `<div class="tc"><div class="tc-h">All ${d.unitsAssessed} units · assessed ${esc(d.taxYear)}</div><div class="tc-big">${money(d.totalAssessed)}</div>
         <div style="margin-top:6px">${kv([["Average per unit", money(d.avgAssessed)], ["Units sold, last 12 months", d.unitsSold12mo != null ? d.unitsSold12mo : null], ["Median recent sale price", d.medianRecentPrice ? money(d.medianRecentPrice) : null]])}</div></div>
         <div class="tc"><div class="tc-sm">Each condo unit is its own tax record and owner. Use the county search (address mode) to look up an individual unit.</div></div>
         <div class="tc-src">Source: ${(d.sources || []).map(esc).join(" + ")}, refreshed ${esc(d.openDataUpdated || "weekly")}. Public record.</div>`;
@@ -260,9 +289,9 @@
   // Recently sold (last 12 months) = blue dot by default. A flagged home keeps red (flagged styling wins over blue).
   function paintSold() {
     if (!homeCluster) return; const fl = flaggedIds(), show = [], hide = [];
-    homeMarkers.forEach(mk => { const h = mk._home, sold = !!RECENT[h.pin], flagged = fl.has(h.id);
-      if (mk._sold !== sold || mk._flagged !== flagged) { mk._sold = sold; mk._flagged = flagged; mk.setIcon(hIcon(h.t, sold, flagged)); }
-      (onlySold && !sold ? hide : show).push(mk); });
+    homeMarkers.forEach(mk => { const h = mk._home, sold = !!RECENT[h.pin], flagged = fl.has(h.id), sg = sigFor(h), sk = sigKey(sg);
+      if (mk._sold !== sold || mk._flagged !== flagged || mk._sig !== sk) { mk._sold = sold; mk._flagged = flagged; mk._sig = sk; mk.setIcon(hIcon(h.t, sold, flagged, sk ? sg : null)); }
+      ((onlySold && !sold) || (onlySig && !sk) ? hide : show).push(mk); });
     const has = new Set(homeCluster.getLayers());
     homeCluster.removeLayers(hide.filter(m => has.has(m))); homeCluster.addLayers(show.filter(m => !has.has(m)));
   }
@@ -339,7 +368,7 @@
   // ---------- admin ----------
   let aData = { sessions: [], flags: [] };
   async function loadAdmin() {
-    await refreshServer(); const inc = $("#aSim").checked ? "?sim=1" : "";
+    loadSignals(); await refreshServer(); const inc = $("#aSim").checked ? "?sim=1" : "";
     try { const [ss, fl, asg] = await Promise.all(["/api/sessions" + inc, "/api/flags" + inc, "/api/assignments"].map(u => fetch(u).then(r => { if (!r.ok) throw 0; return r.json(); })));
       aData = { sessions: ss, flags: fl, assign: asg, src: "server" }; adminFlags = fl;
     } catch { // static hosting / offline: this phone's data only
@@ -357,8 +386,21 @@
     $("#aZones").innerHTML = ZONES.map(z => { const s = zoneStats(z.id); return `<div class="zrow"><div class="zhead"><b>${esc(z.name)}</b><span>${s.pct.toFixed(1)}% · ${s.driven}/${s.segs} segs · ${s.drivenMiles.toFixed(1)}/${s.miles.toFixed(1)} mi · ${z.sfh} SFH, ${z.townhomes} TH</span></div>
       <div class="bar"><i style="width:${s.pct}%"></i></div><div class="assign">Assigned to <input data-zone="${z.id}" value="${esc((aData.assign || {})[z.id] || "")}" placeholder="driver name"></div></div>`; }).join("");
     $("#aZones").querySelectorAll("input[data-zone]").forEach(inp => inp.onchange = () => { const a = ld("d4d.r.assign", {}); a[inp.dataset.zone] = inp.value; sv("d4d.r.assign", a); fetch("/api/assignments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zone: inp.dataset.zone, driver: inp.value }) }).catch(() => {}); });
-    renderStreetList(); renderSessions(); renderFlags();
+    renderStreetList(); renderSessions(); renderFlags(); renderSignalsAdmin();
     if (amap) recolorAll();
+  }
+  function renderSignalsAdmin() {
+    const el = $("#aSignals"); if (!el) return; const c = SIG.counts || {}, pf = c.preforeclosure || {}, dl = c.delinquent || {};
+    const srcs = Object.entries(SIG.sources || {}).map(([k, v]) => `<span class="badge ${v.ok ? "ok" : "warn"}" title="${esc(v.error || "")}">${v.ok ? "\u2713" : "\u2717"} ${esc(({ siw: "Samuel I. White", ros: "Rosenberg", fva: "ForecloseVA", tacs: "TACS tax notices" })[k] || k)}${v.ok ? " (" + v.count + ")" : v.usingPrevious ? " failed, showing earlier data" : " failed"}</span>`).join("");
+    const row = m => `<div class="sgadm"><div><b>${esc(m.homeAddress || m.address)}</b>${m.unit ? " · unit " + esc(m.unit) : ""}${m.condoName ? " · " + esc(m.condoName) : ""}</div><div class="tc-sm">${m.type === "preforeclosure" ? "\u26A0\uFE0F Pre-foreclosure \u00b7 " + esc(m.state) + " " + esc(sdate(m.saleDate)) + (m.firm ? " \u00b7 " + esc(m.firm) : "") : "$ Delinquent tax \u00b7 notice " + esc(sdate(m.noticeDate))} \u00b7 ${srcLinks(m)}</div></div>`;
+    const m = (SIG.matched || []).slice().sort((a, b) => (a.saleDate || a.noticeDate || "").localeCompare(b.saleDate || b.noticeDate || "")), u = SIG.unmatched || [];
+    el.innerHTML = `<div class="big-label">Distress signals</div>
+      <div class="kpis"><div><b>${m.length}</b><span>Reston matches (${pf.matched || 0} pre-foreclosure, ${dl.matched || 0} delinquent tax)</span></div><div><b>${u.length}</b><span>Reston-area notices not matched</span></div></div>
+      <div class="hint">Fairfax County notices scanned: ${pf.countyNotices != null ? pf.countyNotices : "\u2014"} trustee sales, ${dl.countyNotices != null ? dl.countyNotices : "\u2014"} delinquent-tax parcels. ${SIG.asOf ? "Updated " + esc(new Date(SIG.asOf).toLocaleString()) : "Loading\u2026"}</div>
+      <div class="badges" style="margin:6px 0">${srcs}</div>
+      <div class="tc-h" style="margin-top:10px">Matched to Reston homes</div>${m.length ? m.map(row).join("") : '<div class="hint">None right now.</div>'}
+      <div class="tc-h" style="margin-top:12px">Reston-area notices not matched (check by hand)</div>${u.length ? u.map(x => `<div class="sgadm"><div><b>${esc(x.address)}</b>, ${esc(x.city || "Reston")} ${esc(x.zip || "")}</div><div class="tc-sm">${esc(x.type === "preforeclosure" ? "Pre-foreclosure " + x.state + " " + sdate(x.saleDate) : "Delinquent tax notice " + sdate(x.noticeDate))} \u00b7 ${srcLinks(x)} \u00b7 ${esc(x.reason)}</div></div>`).join("") : '<div class="hint">None. Every Reston-area notice matched a parcel.</div>'}
+      <div class="tc-src" style="margin-top:8px">Sources: public trustee-sale advertisements (refreshed daily) and the TACS delinquent real-estate-tax notice (refreshed weekly). Nothing here is stored in the code repository.</div>`;
   }
   function renderStreetList() {
     const q = ($("#aStreetQ").value || "").toLowerCase(), f = $("#aStreetF").value, zf = $("#aStreetZone").value; const groups = new Map();
@@ -409,6 +451,8 @@
   on("#rSim", () => { if (active && active.sim) return; simulate(); });
   on("#rSold", () => { onlySold = !onlySold; const b = $("#rSold"); b.classList.toggle("on", onlySold); b.textContent = onlySold ? "🔵 Showing only sold <12 mo" : "🔵 Only sold <12 mo"; paintSold();
     const n = homeMarkers.filter(m => RECENT[m._home.pin]).length; $("#rStatus").textContent = !Object.keys(RECENT).length ? "🔵 Loading county sales data\u2026" : onlySold ? `🔵 Showing only the ${n} homes sold in the last 12 months. Tap again to show all.` : "Showing all homes. Blue dots = sold in the last 12 months."; });
+  on("#rSig", () => { onlySig = !onlySig; const b = $("#rSig"); b.classList.toggle("on", onlySig); b.textContent = onlySig ? "\u26A0\uFE0F Showing only signals" : "\u26A0\uFE0F Signals only"; paintSold();
+    const n = homeMarkers.filter(m => m._sig).length; $("#rStatus").textContent = !SIG.asOf ? "\u26A0\uFE0F Loading public distress notices\u2026" : onlySig ? `\u26A0\uFE0F Showing only the ${n} home${n === 1 ? "" : "s"} with a pre-foreclosure or delinquent-tax notice (condo-unit matches show on the \ud83c\udfe2 building pins). Tap again to show all.` : "Showing all homes."; });
   on("#rCondos", () => { if (!dmap) return; const b = $("#rCondos"); if (dmap.hasLayer(condoLayer)) { dmap.removeLayer(condoLayer); b.textContent = "🏢 Show condos"; } else { condoLayer.addTo(dmap); b.textContent = "🏢 Hide condos"; } });
   on("#rLocate", () => { if (posMarker && dmap.hasLayer(posMarker)) dmap.setView(posMarker.getLatLng(), 17); else { const z = ZONES.find(x => x.id === $("#rZone").value); dmap.setView(z ? z.center : [38.955, -77.35], z ? 15 : 13); } });
   $("#rZone") && ($("#rZone").onchange = () => { recolorAll(); renderDriverStats(); const z = ZONES.find(x => x.id === $("#rZone").value); if (dmap) dmap.setView(z ? z.center : [38.955, -77.35], z ? 15 : 13); });
@@ -419,5 +463,5 @@
     sessions = sessions.filter(s => !s.sim); localFlags = localFlags.filter(f => !f.sim); sv(K.flags, localFlags);
     tracker = COV.Tracker(INDEX, null); sessions.forEach(s => s.points.forEach(p => tracker.add(p[0], p[1], p[2], p[3]))); persist(); loadAdmin().then(recolorAll); drawFlags(); });
   window.__dmapFit = pts => { if (dmap && pts.length) dmap.fitBounds(L.latLngBounds(pts), { padding: [20, 20] }); };
-  window.D4D_RESTON = { onShow, ready, simulate, state: () => ({ active, sessions, outbox, serverCov }), loadAdmin, openFlag, saveFlag, getMap: () => dmap };
+  window.D4D_RESTON = { onShow, ready, simulate, state: () => ({ active, sessions, outbox, serverCov }), loadAdmin, openFlag, openCondo, saveFlag, getMap: () => dmap };
 })();

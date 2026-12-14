@@ -91,7 +91,8 @@
       <button id="rLocate" class="btn btn-tiny">📍</button>
       <button id="rCondos" class="btn btn-tiny">🏢 Show condos</button>
       <button id="rSold" class="btn btn-tiny">🔵 Only sold &lt;12 mo</button>
-      <span class="legend"><i class="lg gray"></i>not driven <i class="lg green"></i>driven <i class="hp hp-S"></i>SFH <i class="hp hp-T"></i>townhome <i class="hp hp-sold-sw"></i>sold &lt;12 mo</span>
+      <button id="rSig" class="btn btn-tiny">⚠️ Signals only</button>
+      <span class="legend"><i class="lg gray"></i>not driven <i class="lg green"></i>driven <i class="hp hp-S"></i>SFH <i class="hp hp-T"></i>townhome <i class="hp hp-sold-sw"></i>sold &lt;12 mo <i class="hp hp-S hp-pf lg-sg"></i>⚠️ pre-foreclosure <i class="hp hp-S hp-tx lg-sg"></i>$ delinquent tax</span>
     </div>
     <div id="rmap"></div>
     <div class="hint">Tap any house pin to see its county tax record and flag it. Zoom in to see individual homes.</div>
@@ -109,6 +110,7 @@
       <div class="row2" style="margin-top:8px"><select id="aStreetF" class="field-input"><option value="">All</option><option value="missed">Missed / not finished</option><option value="partial">Partly driven</option><option value="driven">Fully driven</option></select><select id="aStreetZone" class="field-input"></select></div>
       <div id="aStreets" class="slist"></div></div>
     <div class="card"><div class="big-label">Driver sessions</div><div id="aSessions"></div></div>
+    <div class="card" id="aSignals"><div class="big-label">Distress signals</div><div class="hint">Loading…</div></div>
     <div class="card" id="aMail"></div>
     <div class="card"><div class="big-label">Flagged properties</div><button id="aExport" class="btn btn-small" style="width:100%;margin-bottom:8px">📤 Export flagged homes (CSV, optional)</button><div id="aFlags"></div></div>
     <div class="card hint" id="aSources">Streets, addresses and property types: Fairfax County GIS open data. Boundary: Reston CDP (U.S. Census 2020).</div>
