@@ -180,17 +180,19 @@
       </div>
       <div class="sec"><h4>Notes</h4><textarea id="noteEd" rows="3">${esc(p.note || "")}</textarea>
         <button class="btn btn-pdf" id="saveEd">💾 Save owner & notes</button></div>
-      <div class="sec"><h4>Mail</h4>
+      <div class="sec" id="lobSec"><h4>Direct mail (Lob)</h4></div>
+      <div class="sec"><h4>Mail queue (local)</h4>
         <div class="letter-preview">${esc(LET.fill(LET.TEMPLATES[0], p))}</div>
         <div class="src">Goes to: ${esc(LET.recipient(p).name)}, ${esc(LET.recipient(p).addressLines.join(", "))}</div>
-        <button class="btn btn-mail" id="oneBtn">✉️ Send 1 letter</button>
-        <button class="btn btn-mail" id="campBtn">🔁 Start campaign: ${esc(CFG.campaign.name)}</button>
+        <button class="btn btn-mail" id="oneBtn">📋 Queue 1 letter (local list)</button>
+        <button class="btn btn-mail" id="campBtn">🔁 Queue campaign: ${esc(CFG.campaign.name)} (local list)</button>
         <button class="btn btn-pdf" id="pdfBtn">🖨️ Download print-ready letter PDF</button>
         <button class="btn btn-pdf" id="pdf3Btn">🖨️ Download all 3 designed letters (PDF)</button>
         ${pm.length ? `<div class="src" style="margin-top:8px">${pm.map(m => `Letter ${m.letterNo}: ${m.sendDate} · ${esc(statusText(m))}`).join("<br>")}</div>` : ""}
       </div>
       <button class="btn btn-ghost danger" id="delBtn">Delete this house</button>`;
     $("#sheet").hidden = false; $("#sheet").scrollTop = 0;
+    if (window.D4D_MAIL) window.D4D_MAIL.renderCard($("#lobSec"), p);
     $("#saveEd").onclick = () => { p.ownerName = $("#ownName").value.trim() || null; p.ownerMailing = $("#ownMail").value.trim() || null; p.note = $("#noteEd").value; save(); openDetail(id); };
     $("#pdfBtn").onclick = () => downloadPdf([p], [1], [fmtDate(new Date())], "letter");
     if ($("#pdf3Btn")) $("#pdf3Btn").onclick = () => downloadPdf([p], [1, 2, 3], [1, 2, 3].map(() => fmtDate(new Date())), "options-letters");
@@ -213,7 +215,7 @@
   }
 
   // ---------- mail ----------
-  function statusText(m) { return { "queued-local": "queued (not sent; no mail API connected)", "scheduled": "scheduled with " + (m.provider || "mail vendor"), "test": "sent to vendor TEST mode (nothing printed)", "error": "error: " + (m.error || "") }[m.status] || m.status; }
+  function statusText(m) { return { "queued-local": "queued locally (not sent)" }[m.status] || m.status; }
   async function queue(list, offsets) {
     const start = new Date(), entries = [];
     list.forEach(p => offsets.forEach((off, i) => {
@@ -221,16 +223,9 @@
       entries.push({ id: uid(), propId: p.id, letterNo: Math.min(i + 1, LET.TEMPLATES.length), sendDate: d.toISOString().slice(0, 10), status: "queued-local", createdAt: start.toISOString(),
         to: LET.recipient(p), property: p.standardized || p.address, html: LET.fill(LET.TEMPLATES[Math.min(i, LET.TEMPLATES.length - 1)], p) });
     }));
-    if (server.online && server.mail) {
-      try {
-        const r = await fetch("/api/mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries, from: CFG.sender }) });
-        const d = await r.json();
-        (d.results || []).forEach((res, i) => Object.assign(entries[i], res));
-      } catch (e) { entries.forEach(x => { x.status = "error"; x.error = String(e); }); }
-    }
     mail.push(...entries); save();
     const local = entries.every(e => e.status === "queued-local");
-    alert(`${entries.length} letter(s) added to the Mail queue.` + (local ? "\n\nNo mail service is connected, so nothing was sent. Download the PDF from the Mail tab to print, or connect Lob (see README)." : ""));
+    alert(`${entries.length} letter(s) added to the local Mail queue (a to-do list, nothing is sent).\n\nTo mail a letter for real, use "Mail letter" on the house card.`);
     if (!$("#sheet").hidden && list.length === 1) openDetail(list[0].id);
   }
   async function downloadPdf(list, tplIds, dates, name) {
@@ -239,9 +234,7 @@
     doc.save(`d4d-${name}-${new Date().toISOString().slice(0, 10)}.pdf`);
   }
   function renderMail() {
-    $("#mailMode").innerHTML = server.online && server.mail
-      ? `Mail service: <b>${esc(server.mail)}</b>${server.mailLive ? " (LIVE, real letters)" : " (test mode, nothing printed)"}`
-      : `No mail service connected. Letters are queued here only. Use <b>Print PDF</b> to mail them yourself, or add a Lob key (README) so the queue sends itself on the scheduled dates.`;
+    $("#mailMode").innerHTML = (window.D4D_MAIL ? window.D4D_MAIL.banner() : "") + `<div class="hint" style="margin-top:6px">This is your local to-do list of letters. Real mailing happens from a house card (<b>Mail letter</b>) or Admin (<b>Mail all flagged</b>), through Lob. Or print a PDF and mail it yourself.</div>`;
     const w = $("#mailWrap");
     if (!mail.length) { w.innerHTML = `<div class="card hint">Nothing queued. Open a house and tap ✉️.</div>`; return; }
     const sorted = [...mail].sort((a, b) => a.sendDate.localeCompare(b.sendDate));
@@ -316,5 +309,5 @@
     p = Object.assign({ id: uid(), createdAt: new Date().toISOString(), occupants: [], lookupStatus: "pending" }, p);
     props.unshift(p); save(); enrich(p.id); return p;
   }
-  window.D4D_APP = { openDetail, showTab, addProperty, exportBatchLeads, getProps: () => props, tagLabel, zillowUrl: p => L_.zillowUrl(p), downloadCsv };
+  window.D4D_APP = { save, fmtDate, renderAll, openDetail, showTab, addProperty, exportBatchLeads, getProps: () => props, tagLabel, zillowUrl: p => L_.zillowUrl(p), downloadCsv };
 })();

@@ -119,3 +119,7 @@ select.field-input{appearance:auto}
 .hp-sold-sw{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 2px #000}
 .hp.hp-flagged{background:#dc2626!important}
 .btn-tiny.on{background:#2563eb!important}
+.mailbanner{border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.35;margin:6px 0}
+.mailbanner.test{background:#4c1d95;color:#ede9fe;border:2px dashed #a78bfa}.mailbanner.live{background:#14532d;color:#dcfce7}.mailbanner.off{background:#1e293b;color:#cbd5e1;border:1px solid var(--line)}
+#mailModal{z-index:3000}.btn[disabled]{opacity:.55;cursor:not-allowed}
+.mailrow a{color:#93c5fd}

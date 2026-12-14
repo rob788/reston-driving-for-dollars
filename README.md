@@ -37,7 +37,7 @@ Other counties (Loudoun, Prince William, Alexandria, MD, DC): the pin and links 
 ## Optional later (not needed for the BatchLeads workflow)
 | Feature | Notes |
 |---|---|
-| Send letters from this app itself | Lob adapter is built (`server.js /api/mail`). Not connected. BatchLeads can mail the imported list instead. |
+| Send letters from this app itself | **Built: direct mail through Lob** (see "Direct mail with Lob" below). Needs `LOB_API_KEY` + `ADMIN_PASSWORD`. |
 | Automatic skip trace inside this app | Would need a BatchData key. Not connected. |
 
 
@@ -98,3 +98,30 @@ Owner names, mailing addresses and bulk tax files are **never committed**: they 
 `data-store/` (gitignored). The free Render plan wipes `data-store/` on restart, which just means the cache refills.
 Flagging a house copies owner name/mailing/assessment into the saved property so letters go to the owner's mailing address.
 `node test-taxcard.js` taps real map pins on a running app and screenshots the card.
+
+## Direct mail with Lob (`lob.js`)
+
+Mail the designed one-page CAZA 3-options letter straight from the app, to the **owner's mailing address** from the county tax record
+(owner name on the letter; "Current Owner" if the county withholds the name). Return address: The CAZA Group, 11600 Sunrise Valley Dr, Suite 470, Reston, VA 20191.
+
+**Where:** a house card (List tab → open a house → *Direct mail*) has **Mail letter**; Admin has **Mail all flagged…** (preview with counts, skipped
+duplicates/bad addresses, estimated cost, then a confirm step), mail settings and the **Mail log** (date, Lob letter id, address, status, PDF preview link, USPS tracking
+when Lob has it; it refreshes when you open the log).
+
+### Environment variables (Render → your service → Environment)
+| Variable | Required | What it does |
+|---|---|---|
+| `LOB_API_KEY` | to mail | Your Lob secret key. **`test_...` = TEST MODE** (letters are created in Lob's test environment; **nothing is printed or mailed, no charge**; the app shows a purple TEST MODE banner). **`live_...` = LIVE** (real letters, real charges; green LIVE banner). Without it the mail buttons say "Mail not connected yet". Lob → Dashboard → Settings → API Keys. |
+| `ADMIN_PASSWORD` | to mail | Any password you choose. Every mail endpoint (send, batch, settings, log) requires it. **If it is not set the server refuses all mail actions.** The app asks for it once and remembers it on that device. Wrong guesses are rate-limited. |
+| `LOB_EST_COST_PER_LETTER` | optional | e.g. `1.10`. Only used to show an estimated total in the "Mail all flagged" confirm step. Lob does not quote prices in advance; the real price Lob returns for each letter is saved in the Mail log. |
+
+Start with a `test_` key, send a few, check the PDF preview links, then swap in the `live_` key. Keys live only in server environment variables. They are never sent to the browser and never committed.
+
+### How it works / defaults
+- First Class, black &amp; white (switch to color in Admin), single-sided, standard #10 double-window envelope.
+- Lob prints the address on an **inserted blank first page** so the designed letter is untouched (Lob charges for that extra page).
+- Every address goes through Lob's **US address verification** first. Undeliverable / missing-unit addresses are skipped, flagged and logged (verification returns no data in TEST mode, so it only runs with a live key).
+- **30-day duplicate guard**: the same owner/address is blocked within 30 days unless you confirm an override on a single letter (batch never overrides). Campaign letters 2 and 3 are normally 21 days apart, so expect to confirm or wait.
+- The Lob key never reaches the browser; the page sends the finished PDF to the server and the server talks to Lob.
+- The mail log lives in `data-store/mail-log.json` (gitignored). **Render's free plan wipes it on restart/redeploy.** The same history is also saved on each house record on your device, and Lob keeps every letter in your Lob dashboard. For a permanent server-side log, add a Render persistent disk mounted at `/opt/render/project/src/data-store` (paid) or move to a database later.
+- Tests (no Lob account needed): `node test-mail.js` (gate + Lob behavior against a local mock) and `node test-mail-ui.js` (phone-size UI against the mock).

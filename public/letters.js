@@ -132,7 +132,7 @@ Warmly,
     img(doc, "header", 0.62 * IN, 0.42 * IN, 7.25 * IN);
     doc.setTextColor(43, 43, 43);
     const para = (txt, size, style, gap) => { doc.setFont(F, style || "normal"); doc.setFontSize(size); const lines = doc.splitTextToSize(txt.replace("{property}", prop), W); doc.text(lines, L, y, { baseline: "top", lineHeightFactor: 1.32 }); y += lines.length * size * 1.32 + (gap == null ? 8 : gap); };
-    para("Dear Neighbor,", 11.5, "normal", 10);
+    para("Dear " + (p.ownerSalutation || "Neighbor") + ",", 11.5, "normal", 10);
     D.intro.forEach(t => para(t, 11));
     D.opts.forEach((t, i) => { y += 3; doc.setTextColor(29, 29, 29); para(OPT_TITLES[i], 11.5, "bold", 1); doc.setTextColor(43, 43, 43); para(t, 11, "normal", 4); });
     // JUST SOLD proof box
@@ -173,6 +173,8 @@ Warmly,
     }));
     return doc;
   }
+  // One designed letter as base64 PDF, for the server to hand to Lob (the address block is added by Lob on an inserted blank page).
+  async function pdfBase64(p, letterNo, dateStr) { await ready; const doc = makePdf([p], [letterNo], [dateStr]); return doc.output("datauristring").split(",")[1]; }
   function draw(doc, p, letterNo, dateStr) { drawLetter(doc, p, TEMPLATES.find(t => t.id === letterNo), dateStr); }
-  window.D4D_LETTERS = { TEMPLATES, fill, recipient, makePdf, draw, ready };
+  window.D4D_LETTERS = { TEMPLATES, fill, recipient, makePdf, draw, ready, pdfBase64 };
 })();

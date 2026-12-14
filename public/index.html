@@ -109,7 +109,8 @@
       <div class="row2" style="margin-top:8px"><select id="aStreetF" class="field-input"><option value="">All</option><option value="missed">Missed / not finished</option><option value="partial">Partly driven</option><option value="driven">Fully driven</option></select><select id="aStreetZone" class="field-input"></select></div>
       <div id="aStreets" class="slist"></div></div>
     <div class="card"><div class="big-label">Driver sessions</div><div id="aSessions"></div></div>
-    <div class="card"><div class="big-label">Flagged properties</div><button id="aExport" class="btn btn-small" style="width:100%;margin-bottom:8px">📤 Export flagged homes for BatchLeads (CSV)</button><div id="aFlags"></div></div>
+    <div class="card" id="aMail"></div>
+    <div class="card"><div class="big-label">Flagged properties</div><button id="aExport" class="btn btn-small" style="width:100%;margin-bottom:8px">📤 Export flagged homes (CSV, optional)</button><div id="aFlags"></div></div>
     <div class="card hint" id="aSources">Streets, addresses and property types: Fairfax County GIS open data. Boundary: Reston CDP (U.S. Census 2020).</div>
   </section>
   <!-- MAIL QUEUE -->
@@ -171,5 +172,6 @@
 <script src="app.js"></script>
 <script src="coverage.js"></script>
 <script src="reston.js"></script>
+<script src="mail.js"></script>
 </body>
 </html>

@@ -273,7 +273,7 @@
   // Pre-fill the saved property from the county tax card so letters go to the owner's mailing address.
   function countyFields(h) {
     const d = flagRec; if (!d || d.pin !== h.pin) return {}; const o = d.owner || {}, a = d.assessed || {}, w = d.dwelling || {}, s = d.lastSale && d.lastSale.lastPriced;
-    return { ownerName: o.name || null, ownerMailing: o.mailing || null, absentee: o.absentee === true, assessedValue: a.total || null, assessedYear: a.taxYear || null, yearBuilt: w.yearBuilt || null, sqft: w.sqft || null,
+    return { ownerName: o.name || null, ownerMailing: o.mailing || null, ownerMailingParts: o.mailingParts || null, ownerWithheld: !!o.nameWithheld, ownerSalutation: o.salutation || null, absentee: o.absentee === true, assessedValue: a.total || null, assessedYear: a.taxYear || null, yearBuilt: w.yearBuilt || null, sqft: w.sqft || null,
       lastSaleDate: s ? s.iso : null, lastSalePrice: s ? s.price : null, recordUrl: d.links && d.links.icare, countySource: "Fairfax County iCARE + open data, " + new Date().toISOString().slice(0, 10) };
   }
   function saveFlag(h, tags, note, photo, simulated) {

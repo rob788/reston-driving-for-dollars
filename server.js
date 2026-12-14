@@ -8,7 +8,6 @@ const ROOT = path.join(__dirname, "public");
 // --- load .env ---
 try { fs.readFileSync(path.join(__dirname, ".env"), "utf8").split("\n").forEach(l => { const m = l.match(/^\s*([A-Z_]+)\s*=\s*(.*)\s*$/); if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, ""); }); } catch {}
 const E = process.env, PORT = +E.PORT || 8080;
-const LOB = E.LOB_API_KEY || "", LOB_TEST = LOB.startsWith("test_"), MAIL_LIVE = E.MAIL_LIVE === "true";
 const BATCH = E.BATCHDATA_API_KEY || "", BRIDGE = E.BRIDGE_ZESTIMATE_TOKEN || "";
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".ttf": "font/ttf", ".webmanifest": "application/manifest+json" };
 
@@ -16,25 +15,6 @@ function send(res, code, obj) { res.writeHead(code, { "Content-Type": "applicati
 function body(req) { return new Promise(r => { let b = ""; req.on("data", c => b += c); req.on("end", () => { try { r(JSON.parse(b || "{}")); } catch { r({}); } }); }); }
 function splitCityLine(s) { const m = (s || "").match(/^(.*?),?\s+([A-Z]{2})\s+(\d{5})(-\d{4})?$/i); return m ? { city: m[1].replace(/,$/, ""), state: m[2].toUpperCase(), zip: m[3] } : null; }
 const escH = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-
-async function lobLetter(e, from) {
-  const city = splitCityLine(e.to.addressLines[1]); const fcity = splitCityLine(from.cityStateZip);
-  if (!city) return { status: "error", error: "could not parse recipient city/state/zip" };
-  if (!fcity) return { status: "error", error: "set sender address in config.js" };
-  const today = new Date().toISOString().slice(0, 10);
-  const payload = {
-    description: `D4D letter ${e.letterNo} - ${e.property}`.slice(0, 255),
-    to: { name: e.to.name, address_line1: e.to.addressLines[0], address_city: city.city, address_state: city.state, address_zip: city.zip },
-    from: { name: from.name, company: from.company, address_line1: from.addressLine1, address_city: fcity.city, address_state: fcity.state, address_zip: fcity.zip },
-    file: `<html><body style="font-family:Georgia;font-size:12pt;padding:1in 0.75in 0 0.75in;white-space:pre-wrap">${escH(e.html)}</body></html>`,
-    color: false, use_type: "marketing", address_placement: "top_first_page",
-    ...(e.sendDate > today ? { send_date: e.sendDate } : {})
-  };
-  const r = await fetch("https://api.lob.com/v1/letters", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Basic " + Buffer.from(LOB + ":").toString("base64") }, body: JSON.stringify(payload) });
-  const d = await r.json();
-  if (!r.ok) return { status: "error", error: (d.error && d.error.message) || r.status };
-  return { status: LOB_TEST ? "test" : "scheduled", provider: "Lob", providerId: d.id, expectedDelivery: d.expected_delivery_date };
-}
 
 // ================= Reston drive tracking =================
 const COV = require("./public/coverage.js");
@@ -45,6 +25,7 @@ const writeJ = (f, o) => { fs.writeFileSync(f + ".tmp", JSON.stringify(o)); fs.r
 const R_META = readJ(path.join(DATA, "reston-meta.json"), null), R_STREETS = readJ(path.join(DATA, "reston-streets.json"), []),
       R_HOMES = readJ(path.join(DATA, "reston-homes.json"), []), R_CONDOS = readJ(path.join(DATA, "reston-condos.json"), []);
 const R_INDEX = COV.buildIndex(R_STREETS), SEG = new Map(R_STREETS.map(s => [s.id, s]));
+const LOBMAIL = require("./lob.js")({ STORE });
 const PARCEL = require("./parcel.js")({ STORE, homes: R_HOMES, condos: R_CONDOS });
 const sessions = new Map(); // id -> {meta, points, tracker}
 fs.readdirSync(SDIR).filter(f => f.endsWith(".json")).forEach(f => { const s = readJ(path.join(SDIR, f)); if (s && s.id) loadSession(s); });
@@ -96,15 +77,10 @@ async function reston(req, res, u) {
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
   try {
-    if (u.pathname === "/api/status") return send(res, 200, { mail: LOB ? "Lob" : null, mailLive: !!(LOB && !LOB_TEST && MAIL_LIVE), skiptrace: BATCH ? "BatchData" : null, value: BRIDGE ? "Zillow Zestimate (via Bridge)" : null });
+    if (u.pathname === "/api/status") return send(res, 200, { skiptrace: BATCH ? "BatchData" : null, value: BRIDGE ? "Zillow Zestimate (via Bridge)" : null });
 
-    if (u.pathname === "/api/mail" && req.method === "POST") {
-      const { entries = [], from = {} } = await body(req);
-      if (!LOB) return send(res, 200, { results: entries.map(() => ({ status: "queued-local" })) });
-      if (!LOB_TEST && !MAIL_LIVE) return send(res, 200, { results: entries.map(() => ({ status: "queued-local", note: "live Lob key present but MAIL_LIVE is not true" })) });
-      const results = []; for (const e of entries) results.push(await lobLetter(e, from).catch(err => ({ status: "error", error: String(err) })));
-      return send(res, 200, { results });
-    }
+    // ---------- direct mail via Lob (all endpoints except /status are behind ADMIN_PASSWORD) ----------
+    if (u.pathname.startsWith("/api/mail/")) return LOBMAIL.handle(req, res, u);
 
     if (u.pathname === "/api/skiptrace" && req.method === "POST") {
       if (!BATCH) return send(res, 501, { error: "No skip-trace key configured (BATCHDATA_API_KEY)." });
@@ -138,4 +114,4 @@ const server = http.createServer(async (req, res) => {
     fs.readFile(p, (err, data) => { if (err) { res.writeHead(404); return res.end("not found"); } res.writeHead(200, { "Content-Type": TYPES[path.extname(p)] || "application/octet-stream" }); res.end(data); });
   } catch (err) { send(res, 500, { error: String(err) }); }
 });
-server.listen(PORT, "0.0.0.0", () => { console.log(`Reston data: ${R_META ? JSON.stringify(R_META.counts) : "MISSING (run node scripts/build-reston-data.js)"} | sessions on file: ${sessions.size}`); console.log(`Driving for Dollars running: http://localhost:${PORT}  | mail: ${LOB ? (LOB_TEST ? "Lob TEST" : MAIL_LIVE ? "Lob LIVE" : "Lob key present, MAIL_LIVE off") : "not connected"} | skip trace: ${BATCH ? "BatchData" : "not connected"} | AVM: ${BRIDGE ? "Bridge" : "not connected"}`); });
+server.listen(PORT, "0.0.0.0", () => { console.log(`Reston data: ${R_META ? JSON.stringify(R_META.counts) : "MISSING (run node scripts/build-reston-data.js)"} | sessions on file: ${sessions.size}`); console.log(`Driving for Dollars running: http://localhost:${PORT}  | mail: ${E.LOB_API_KEY ? (E.LOB_API_KEY.startsWith("test_") ? "Lob TEST" : "Lob LIVE") : "not connected"}${E.ADMIN_PASSWORD ? "" : " (locked: ADMIN_PASSWORD not set)"} | skip trace: ${BATCH ? "BatchData" : "not connected"} | AVM: ${BRIDGE ? "Bridge" : "not connected"}`); });

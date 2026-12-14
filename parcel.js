@@ -62,6 +62,13 @@ module.exports = function init({ STORE, homes, condos }) {
     const last = parts[0][0], nm = parts.map((a, i) => i === 0 ? a.slice(1).concat([last]) : (a.length === 1 ? [a[0], last] : a.slice(1).concat([a[0]]))).map(a => tc(a.join(" ")));
     return nm.join(" & ") + (trustee ? ", Trustee" : "");
   }
+  // "Dear Christopher & Kathryn," style greeting for people; null for companies/trusts/withheld (letter falls back to "Neighbor").
+  function salutationOf(rawNames) {
+    if (!rawNames.length || rawNames.some(n => ENTITY.test(n.toUpperCase()))) return null;
+    const firsts = [];
+    rawNames.forEach(n => naturalName(n).replace(/,\s*Trustee$/, "").split(" & ").forEach(x => { const t = x.split(" ").filter(Boolean), f = t.find(w => w.replace(/\./g, "").length > 1); if (f && !firsts.includes(f)) firsts.push(f); }));
+    return firsts.length ? firsts.slice(0, 2).join(" & ") : null;
+  }
   function addrParts(raw) { // iCARE separates street and city with a run of spaces
     raw = (raw || "").replace(/[\r\n\t]+/g, " ").trim(); if (!raw) return null;
     const m = raw.split(/\s{2,}/); let street = "", rest = raw;
@@ -120,7 +127,7 @@ module.exports = function init({ STORE, homes, condos }) {
   async function parcel(idOrPin) {
     const pin = resolvePin(idOrPin);
     if (!pinOk(pin)) return { status: 404, body: { error: "Not a Reston parcel in this app's list." } };
-    const body = await cached("v2-p-" + pin, DAY, async () => {
+    const body = await cached("v3-p-" + pin, DAY, async () => {
       const [od, prof, sal] = await Promise.allSettled([openData(pin), icare("profileall", pin).then(parseProfile), icare("sales", pin).then(parseSales)]);
       const out = { pin, ok: true, sources: [], issues: [] };
       if (od.status === "fulfilled") { Object.assign(out, od.value); out.sources.push("Fairfax County open data (tax administration layers)"); } else out.issues.push("County open-data service unavailable: " + od.reason.message);
@@ -130,7 +137,7 @@ module.exports = function init({ STORE, homes, condos }) {
         const withheld = /WITHHELD BY REQUEST/i.test(p.owner); if (withheld) p.owner = "";
         p.coOwners = p.coOwners.filter(x => !/WITHHELD BY REQUEST/i.test(x));
         const all = [p.owner].concat(p.coOwners).filter(Boolean);
-        out.owner = { nameWithheld: withheld, name: p.owner ? naturalName(p.owner) : null, recordedAs: all.join("; ") || null, coOwners: p.coOwners.map(naturalName), mailing: p.mail ? p.mail.line : null, mailingParts: p.mail ? { street: p.mail.street, city: p.mail.city, state: p.mail.state, zip: p.mail.zip, zip4: p.mail.zip4 } : null,
+        out.owner = { nameWithheld: withheld, salutation: withheld ? null : salutationOf(all), isEntity: !!(p.owner && ENTITY.test(p.owner.toUpperCase())), name: p.owner ? naturalName(p.owner) : null, recordedAs: all.join("; ") || null, coOwners: p.coOwners.map(naturalName), mailing: p.mail ? p.mail.line : null, mailingParts: p.mail ? { street: p.mail.street, city: p.mail.city, state: p.mail.state, zip: p.mail.zip, zip4: p.mail.zip4 } : null,
           absentee: isAbsentee(p.mail, p.loc), propertyAddress: p.loc ? p.loc.line : null };
         if (!p.owner) out.issues.push(withheld ? "Owner name withheld from the web at the owner's request (county record). Mailing address is still public." : "County record shows no owner name.");
         out.parcel = { landUse: p.landUse, zoning: p.zoning, district: p.taxDistrict, lotSqft: p.lotSqft, lotAcres: p.lotAcres };
@@ -156,7 +163,7 @@ module.exports = function init({ STORE, homes, condos }) {
   // ---- condo property rollup ----
   async function condo(id) {
     const c = condoById.get(id); if (!c) return { status: 404, body: { error: "unknown condo" } };
-    const body = await cached("v2-c-" + id, DAY, async () => {
+    const body = await cached("v3-c-" + id, DAY, async () => {
       const pins = c.pins || []; let total = 0, n = 0, yr = null;
       for (let i = 0; i < pins.length; i += 200) {
         const rs = await ags("Tax_Administration_Real_Estate_Assessed_Values", { where: "PARID IN (" + pins.slice(i, i + 200).map(q).join(",") + ")", outFields: "PARID,TAXYR,APRTOT" });
