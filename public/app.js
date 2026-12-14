@@ -101,8 +101,10 @@
     try {
       const r = await L_.lookup(p.address);
       const gpsLat = p.lat, gpsLon = p.lon;
+      const keepOwn = { ownerName: p.ownerName, ownerMailing: p.ownerMailing };
       Object.assign(p, r, { lookupStatus: r.source ? "done" : "partial", lookedUpAt: new Date().toISOString() });
       if (!p.lat && gpsLat) { p.lat = gpsLat; p.lon = gpsLon; }
+      if (keepOwn.ownerName && !r.ownerName) p.ownerName = keepOwn.ownerName; if (keepOwn.ownerMailing && !r.ownerMailing) p.ownerMailing = keepOwn.ownerMailing; // keep county owner info
       $("#saveMsg").textContent = r.source ? `✅ Saved & found in ${r.county} County records.` : "✅ Saved. County record not found automatically (see details).";
     } catch (e) { p.lookupStatus = "failed"; p.lookupErrors = [String(e)]; }
     save();

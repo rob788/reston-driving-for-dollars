@@ -82,10 +82,11 @@
     if (dmap) return; dmap = baseMap("rmap"); drawSegments(dmap, segLayersD);
     const icon = t => L.divIcon({ className: "hp hp-" + t, iconSize: [16, 16] });
     homeCluster = L.markerClusterGroup({ chunkedLoading: true, disableClusteringAtZoom: 17, maxClusterRadius: 60, showCoverageOnHover: false });
-    homeCluster.addLayers(HOMES.map(h => { const mk = L.marker([h.lat, h.lon], { icon: icon(h.t) }); mk.on("click", () => openFlag(h)); mk._home = h; return mk; }));
+    homeMarkers = HOMES.map(h => { const mk = L.marker([h.lat, h.lon], { icon: icon(h.t) }); mk.on("click", () => openFlag(h)); mk._home = h; return mk; });
+    homeCluster.addLayers(homeMarkers); loadRecent();
     dmap.addLayer(homeCluster);
     condoLayer = L.layerGroup(CONDOS.map(c => L.marker([c.lat, c.lon], { icon: L.divIcon({ className: "condo-pin", html: "🏢", iconSize: [22, 22] }) })
-      .bindPopup(`<b>${esc(c.name)}</b><br>${esc(c.a)}<br>Condo property · ${c.units} units · ${c.buildings} building addresses<br><i>Not a target (condo).</i>`)));
+      .on("click", () => openCondo(c))));
     flagLayer = L.layerGroup().addTo(dmap); drawFlags();
     trail = L.polyline([], { color: "#2563eb", weight: 3, opacity: .8 }).addTo(dmap);
     posMarker = L.circleMarker([0, 0], { radius: 9, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 });
@@ -164,29 +165,110 @@
   setInterval(() => { if (active && active.status === "active") renderDriverStats(); }, 5000);
 
   // ---------- flag a house ----------
-  let flagHome = null, flagTags = new Set(), flagPhoto = null;
+  let flagHome = null, flagTags = new Set(), flagPhoto = null, flagRec = null, cardSeq = 0;
+  const money = n => n == null ? "—" : "$" + Math.round(n).toLocaleString("en-US");
+  const dstr = iso => { if (!iso) return "—"; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); };
+  const kv = rows => `<div class="kv">${rows.filter(r => r[1] != null && r[1] !== "").map(r => `<span>${esc(r[0])}</span><span>${esc(r[1])}</span>`).join("")}</div>`;
+  const cardSkeleton = () => `<div class="tc-skel"></div><div class="tc-skel" style="height:80px"></div><div class="tc-skel"></div>`;
+  let RECENT = {}, soldOn = false, homeMarkers = [];
+  const hIcon = (t, sold) => L.divIcon({ className: "hp hp-" + t + (sold ? " hp-sold" : ""), iconSize: [16, 16] });
+
+  function renderCard(d, h) {
+    const o = d.owner, a = d.assessed, w = d.dwelling, ls = d.lastSale, rs = RECENT[h.pin], badges = [];
+    if (o && o.absentee === true) badges.push('<span class="badge abs">📬 Absentee owner</span>');
+    else if (o && o.absentee === false) badges.push('<span class="badge occ">🏡 Owner-occupied address</span>');
+    if (rs) badges.push(`<span class="badge sold">💰 Sold ${esc(dstr(rs[0]))} · ${money(rs[1])}</span>`);
+    if (o && o.nameWithheld) badges.push('<span class="badge info">Name withheld by owner</span>');
+    $("#fBadges").innerHTML = badges.join("");
+    const out = [];
+    if (o) {
+      const co = (o.coOwners || []).length ? `<div class="tc-sm">& ${esc(o.coOwners.join(" & "))}</div>` : "";
+      out.push(`<div class="tc"><div class="tc-h">Owner</div><div class="tc-name">${o.name ? esc(o.name) : '<span class="tc-sm">Name withheld at owner\u2019s request</span>'}</div>${co}
+        <div style="margin-top:7px"><span class="tc-sm">Mailing address</span><br><b>${o.mailing ? esc(o.mailing) : "—"}</b></div>
+        ${o.absentee === true ? `<div class="tc-sm" style="margin-top:4px;color:#fbbf24">Mailing address differs from the property address. Letters go to the owner\u2019s mailing address.</div>` : ""}
+        ${o.recordedAs ? `<div class="tc-sm" style="margin-top:6px">County lists: ${esc(o.recordedAs)}</div>` : ""}</div>`);
+    } else out.push(`<div class="tc"><div class="tc-h">Owner</div><div class="tc-sm">${esc((d.issues || []).find(i => /Owner/.test(i)) || "Owner info unavailable.")} Tap \u201cCounty record\u201d above.</div></div>`);
+    if (a) {
+      const ch = a.priorTotal ? (a.total - a.priorTotal) / a.priorTotal * 100 : null;
+      out.push(`<div class="tc"><div class="tc-h">Assessed value · ${esc(a.taxYear)}</div><div class="tc-big">${money(a.total)}${ch != null ? ` <span class="tc-sm ${ch > 0 ? "down" : "up"}" style="font-weight:700">${ch > 0 ? "▲" : "▼"} ${Math.abs(ch).toFixed(1)}% vs ${a.taxYear - 1}</span>` : ""}</div>
+        <div style="margin-top:6px">${kv([["Land", money(a.land)], ["Building", money(a.building)], [`${a.taxYear - 1} total`, money(a.priorTotal)]])}</div></div>`);
+    }
+    if (ls && ls.latest) {
+      const L1 = ls.latest, P = ls.lastPriced, zero = !(L1.price > 0);
+      out.push(`<div class="tc"><div class="tc-h">Last sale / transfer</div>
+        <div class="tc-big">${zero ? "$0 transfer" : money(L1.price)}</div><div class="tc-sm">${esc(dstr(L1.iso))}${L1.buyer ? " · to " + esc(L1.buyer) : ""}${L1.seller ? " · from " + esc(L1.seller) : ""}${zero && L1.note ? " · " + esc(L1.note) : ""}</div>
+        ${zero && P ? `<div style="margin-top:6px"><span class="tc-sm">Last priced sale</span> <b>${money(P.price)}</b> <span class="tc-sm">${esc(dstr(P.iso))}</span></div>` : ""}</div>`);
+    } else out.push(`<div class="tc"><div class="tc-h">Last sale</div><div class="tc-sm">No sale on record.</div></div>`);
+    const lot = d.parcel && d.parcel.lotSqft || d.land && d.land.sqft, ac = d.land && d.land.acres || d.parcel && d.parcel.lotAcres;
+    const baths = w ? (w.fullBaths || 0) + (w.halfBaths ? " + " + w.halfBaths + " half" : "") : null;
+    if (w || lot) out.push(`<div class="tc"><div class="tc-h">The house</div>${kv([["Year built", w && w.yearBuilt], ["Living area", w && w.sqft ? w.sqft.toLocaleString() + " sq ft" : null], ["Bedrooms", w && w.beds], ["Baths", baths], ["Lot", lot ? lot.toLocaleString() + " sq ft" + (ac ? " (" + ac + " ac)" : "") : null], ["Style", w && w.style], ["Condition", w && w.condition], ["Basement", w && w.basement]])}</div>`);
+    const warn = (d.issues || []).filter(i => /unavailable/.test(i));
+    if (warn.length) out.push(`<div class="tc-err">⚠️ ${warn.map(esc).join("<br>")} <a href="#" id="tcRetry" style="color:#fff">Retry</a></div>`);
+    out.push(`<div class="tc-src">Source: ${(d.sources || []).map(esc).join(" + ")}. County open data refreshed ${esc(d.openDataUpdated || "weekly")}${d.icareRefreshed ? "; county record page refreshed " + esc(d.icareRefreshed) : ""}. Looked up ${d.cached ? "earlier today (cached \u226424h)" : "just now"}. Public record; verify before relying on it.</div>`);
+    $("#taxCard").innerHTML = out.join("");
+    const r = $("#tcRetry"); if (r) r.onclick = e => { e.preventDefault(); loadCard(h, true); };
+  }
+  async function loadCard(h, retry) {
+    const my = ++cardSeq; $("#taxCard").innerHTML = cardSkeleton();
+    try {
+      const r = await fetch("/api/parcel/" + encodeURIComponent(h.pin)); const d = await r.json();
+      if (my !== cardSeq) return; if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+      flagRec = d; renderCard(d, h);
+    } catch (e) { if (my !== cardSeq) return; $("#taxCard").innerHTML = `<div class="tc-err">Couldn\u2019t load the county record right now (${esc(e.message)}). You can still flag the house. <a href="#" id="tcRetry" style="color:#fff">Retry</a></div>`; $("#tcRetry").onclick = ev => { ev.preventDefault(); loadCard(h, true); }; }
+  }
   function openFlag(h) {
-    flagHome = h; flagTags = new Set(); flagPhoto = null;
+    flagHome = h; flagTags = new Set(); flagPhoto = null; flagRec = null; $("#fFlagBox").hidden = false; $("#fJump").hidden = false;
     $("#fAddr").textContent = h.a + ", Reston, VA " + h.z;
     $("#fMeta").textContent = (h.t === "S" ? "Single-family home" : "Townhome") + " · " + zoneName(h.zone) + " · Parcel " + h.pin;
     $("#fTags").innerHTML = CFG.distressTags.map(t => `<button type="button" class="tag" data-t="${t.id}">${t.emoji}<br>${esc(t.label)}</button>`).join("");
     $("#fTags").querySelectorAll(".tag").forEach(b => b.onclick = () => { b.classList.toggle("on"); b.classList.contains("on") ? flagTags.add(b.dataset.t) : flagTags.delete(b.dataset.t); });
     $("#fNote").value = ""; $("#fPhotoPrev").hidden = true; $("#fPhoto").value = "";
-    $("#fZillow").href = APP().zillowUrl({ address: h.a + ", Reston, VA " + h.z });
+    $("#fZillow").href = APP().zillowUrl({ address: h.a + ", Reston, VA " + h.z }); $("#fZillow").hidden = false;
     $("#fStreet").href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${h.lat}%2C${h.lon}`;
-    $("#flagSheet").hidden = false;
+    $("#fCounty").href = "https://icare.fairfaxcounty.gov/ffxcare/datalets/datalet.aspx?mode=profileall&UseSearch=no&pin=" + encodeURIComponent(h.pin);
+    $("#fBadges").innerHTML = RECENT[h.pin] ? `<span class="badge sold">💰 Sold ${esc(dstr(RECENT[h.pin][0]))} · ${money(RECENT[h.pin][1])}</span>` : "";
+    $("#flagSheet").hidden = false; $("#flagSheet .card-sheet").scrollTop = 0;
+    loadCard(h);
   }
+  async function openCondo(c) {
+    flagHome = null; flagRec = null; const my = ++cardSeq; $("#fFlagBox").hidden = true; $("#fJump").hidden = true;
+    $("#fAddr").textContent = c.name; $("#fMeta").textContent = `Condo property · ${c.a}, Reston, VA ${c.z} · ${c.units} units · ${c.buildings} building addresses`;
+    $("#fBadges").innerHTML = '<span class="badge info">Condo: units are separate owners, not a target</span>';
+    $("#fZillow").href = APP().zillowUrl({ address: c.a + ", Reston, VA " + c.z });
+    $("#fStreet").href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c.lat}%2C${c.lon}`;
+    $("#fCounty").href = "https://icare.fairfaxcounty.gov/ffxcare/search/commonsearch.aspx?mode=address";
+    $("#taxCard").innerHTML = cardSkeleton(); $("#flagSheet").hidden = false; $("#flagSheet .card-sheet").scrollTop = 0;
+    try {
+      const r = await fetch("/api/condo/" + c.id), d = await r.json(); if (my !== cardSeq) return; if (!r.ok) throw new Error(d.error || r.status);
+      $("#taxCard").innerHTML = `<div class="tc"><div class="tc-h">All ${d.unitsAssessed} units · assessed ${esc(d.taxYear)}</div><div class="tc-big">${money(d.totalAssessed)}</div>
+        <div style="margin-top:6px">${kv([["Average per unit", money(d.avgAssessed)], ["Units sold, last 12 months", d.unitsSold12mo != null ? d.unitsSold12mo : null], ["Median recent sale price", d.medianRecentPrice ? money(d.medianRecentPrice) : null]])}</div></div>
+        <div class="tc"><div class="tc-sm">Each condo unit is its own tax record and owner. Use the county search (address mode) to look up an individual unit.</div></div>
+        <div class="tc-src">Source: ${(d.sources || []).map(esc).join(" + ")}, refreshed ${esc(d.openDataUpdated || "weekly")}. Public record.</div>`;
+    } catch (e) { if (my === cardSeq) $("#taxCard").innerHTML = `<div class="tc-err">Couldn\u2019t load condo totals (${esc(e.message)}).</div>`; }
+  }
+  const closeSheet = () => { $("#flagSheet").hidden = true; cardSeq++; };
+  $("#fX").onclick = closeSheet;
+  $("#fJump").onclick = () => { $("#fFlagBox").scrollIntoView({ behavior: "smooth", block: "start" }); $("#fJump").hidden = true; };
+  $("#flagSheet").addEventListener("click", e => { if (e.target.id === "flagSheet") closeSheet(); });
+  async function loadRecent() { try { const r = await fetch("/api/reston/recent-sales"); if (!r.ok) return; const d = await r.json(); RECENT = d.sales || {}; $("#rSold").title = `${d.parcels} Reston parcels sold since ${d.since} (county data, as of ${d.asOf.slice(0, 10)})`; if (soldOn) paintSold(); } catch {} }
+  function paintSold() { homeMarkers.forEach(mk => { const s = soldOn && RECENT[mk._home.pin]; if (s || mk._sold) { mk._sold = !!s; mk.setIcon(hIcon(mk._home.t, !!s)); } }); }
   $("#fPhoto") && ($("#fPhoto").onchange = e => { const f = e.target.files[0]; if (!f) return; const img = new Image(), url = URL.createObjectURL(f);
     img.onload = () => { const s = Math.min(1, 640 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = img.width * s; c.height = img.height * s; c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); flagPhoto = c.toDataURL("image/jpeg", .6); $("#fPhotoPrev").src = flagPhoto; $("#fPhotoPrev").hidden = false; URL.revokeObjectURL(url); }; img.src = url; });
-  $("#fCancel") && ($("#fCancel").onclick = () => { $("#flagSheet").hidden = true; });
-  $("#fSave") && ($("#fSave").onclick = () => { if (!flagTags.size) { alert("Tap at least one problem you see."); return; } saveFlag(flagHome, [...flagTags], $("#fNote").value.trim(), flagPhoto, false); $("#flagSheet").hidden = true; });
+  $("#fCancel") && ($("#fCancel").onclick = closeSheet);
+  $("#fSave") && ($("#fSave").onclick = () => { if (!flagTags.size) { alert("Tap at least one problem you see."); return; } saveFlag(flagHome, [...flagTags], $("#fNote").value.trim(), flagPhoto, false); closeSheet(); });
+  // Pre-fill the saved property from the county tax card so letters go to the owner's mailing address.
+  function countyFields(h) {
+    const d = flagRec; if (!d || d.pin !== h.pin) return {}; const o = d.owner || {}, a = d.assessed || {}, w = d.dwelling || {}, s = d.lastSale && d.lastSale.lastPriced;
+    return { ownerName: o.name || null, ownerMailing: o.mailing || null, absentee: o.absentee === true, assessedValue: a.total || null, assessedYear: a.taxYear || null, yearBuilt: w.yearBuilt || null, sqft: w.sqft || null,
+      lastSaleDate: s ? s.iso : null, lastSalePrice: s ? s.price : null, recordUrl: d.links && d.links.icare, countySource: "Fairfax County iCARE + open data, " + new Date().toISOString().slice(0, 10) };
+  }
   function saveFlag(h, tags, note, photo, simulated) {
     const address = `${h.a}, Reston, VA ${h.z}`, s = active;
     const f = { id: "f-" + uid(), homeId: h.id, address, lat: h.lat, lon: h.lon, zip: h.z, homeType: h.t === "S" ? "Single-family" : "Townhome", parcelId: h.pin, zone: h.zone, tags, note,
       driver: s ? s.driver : (localStorage.getItem(K.driver) || ""), sessionId: s ? s.id : null, sim: !!simulated || !!(s && s.sim), at: new Date().toISOString() };
     localFlags.push(f); sv(K.flags, localFlags); enqueue({ type: "flag", data: f }); if (s) s.flags.push(f.id);
     APP().addProperty({ address, standardized: address.toUpperCase(), lat: h.lat, lon: h.lon, county: "Fairfax", parcelId: h.pin, tags, note: (f.sim ? "SIMULATED DRIVE – test flag, not a real observation. " : "") + note, photo,
-      homeType: f.homeType, restonHomeId: h.id, driver: f.driver, sessionId: f.sessionId, test: f.sim });
+      homeType: f.homeType, restonHomeId: h.id, driver: f.driver, sessionId: f.sessionId, test: f.sim, ...countyFields(h) });
     drawFlags(); renderDriverStats(); persist();
     $("#rStatus").textContent = `🚩 Flagged ${h.a}`;
     return f;
@@ -311,6 +393,7 @@
   on("#rStart", () => { if (startSession({})) startGps(); });
   on("#rPause", pause); on("#rResume", resume); on("#rEnd", () => { if (confirm("End this drive?")) end(); });
   on("#rSim", () => { if (active && active.sim) return; simulate(); });
+  on("#rSold", () => { soldOn = !soldOn; $("#rSold").classList.toggle("on", soldOn); paintSold(); if (soldOn) $("#rStatus").textContent = `💰 ${Object.keys(RECENT).length ? "Highlighting homes sold in the last 12 months (county sales data)" : "Loading recent sales…"}`; });
   on("#rCondos", () => { if (!dmap) return; const b = $("#rCondos"); if (dmap.hasLayer(condoLayer)) { dmap.removeLayer(condoLayer); b.textContent = "🏢 Show condos"; } else { condoLayer.addTo(dmap); b.textContent = "🏢 Hide condos"; } });
   on("#rLocate", () => { if (posMarker && dmap.hasLayer(posMarker)) dmap.setView(posMarker.getLatLng(), 17); else { const z = ZONES.find(x => x.id === $("#rZone").value); dmap.setView(z ? z.center : [38.955, -77.35], z ? 15 : 13); } });
   $("#rZone") && ($("#rZone").onchange = () => { recolorAll(); renderDriverStats(); const z = ZONES.find(x => x.id === $("#rZone").value); if (dmap) dmap.setView(z ? z.center : [38.955, -77.35], z ? 15 : 13); });
@@ -321,5 +404,5 @@
     sessions = sessions.filter(s => !s.sim); localFlags = localFlags.filter(f => !f.sim); sv(K.flags, localFlags);
     tracker = COV.Tracker(INDEX, null); sessions.forEach(s => s.points.forEach(p => tracker.add(p[0], p[1], p[2], p[3]))); persist(); loadAdmin().then(recolorAll); drawFlags(); });
   window.__dmapFit = pts => { if (dmap && pts.length) dmap.fitBounds(L.latLngBounds(pts), { padding: [20, 20] }); };
-  window.D4D_RESTON = { onShow, ready, simulate, state: () => ({ active, sessions, outbox, serverCov }), loadAdmin, openFlag, saveFlag };
+  window.D4D_RESTON = { onShow, ready, simulate, state: () => ({ active, sessions, outbox, serverCov }), loadAdmin, openFlag, saveFlag, getMap: () => dmap };
 })();

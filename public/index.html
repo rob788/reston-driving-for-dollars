@@ -90,10 +90,11 @@
       <label><input type="checkbox" id="rFollow" checked> Follow me</label>
       <button id="rLocate" class="btn btn-tiny">📍</button>
       <button id="rCondos" class="btn btn-tiny">🏢 Show condos</button>
-      <span class="legend"><i class="lg gray"></i>not driven <i class="lg green"></i>driven <i class="hp hp-S"></i>SFH <i class="hp hp-T"></i>townhome</span>
+      <button id="rSold" class="btn btn-tiny">💰 Recently sold</button>
+      <span class="legend"><i class="lg gray"></i>not driven <i class="lg green"></i>driven <i class="hp hp-S"></i>SFH <i class="hp hp-T"></i>townhome <i class="hp hp-S hp-sold"></i>sold ≤12 mo</span>
     </div>
     <div id="rmap"></div>
-    <div class="hint">Tap any house pin to flag it. Zoom in to see individual homes.</div>
+    <div class="hint">Tap any house pin to see its county tax record and flag it. Zoom in to see individual homes.</div>
   </section>
 
   <!-- ADMIN / OWNER -->
@@ -130,19 +131,26 @@
 </div>
 
 
-<!-- FLAG A RESTON HOUSE -->
-<div id="flagSheet" class="sheet" hidden>
-  <div class="sheet-inner">
-    <h2 id="fAddr" style="margin:4px 0"></h2><div id="fMeta" class="hint"></div>
-    <div class="linkrow" style="margin:10px 0"><a id="fStreet" class="linkbtn" target="_blank" rel="noopener">👀 Street View</a><a id="fZillow" class="linkbtn" target="_blank" rel="noopener">🏠 Zillow</a></div>
-    <div class="big-label">What needs work?</div>
-    <div id="fTags" class="tag-grid"></div>
-    <label class="btn btn-photo" for="fPhoto" style="margin-top:10px">📷 Add photo</label>
-    <input id="fPhoto" type="file" accept="image/*" capture="environment" hidden>
-    <img id="fPhotoPrev" class="photo-preview" alt="" hidden>
-    <input id="fNote" class="note-input" placeholder="Note (optional)">
-    <button id="fSave" class="btn btn-save" style="margin-top:12px">🚩 FLAG THIS HOUSE</button>
-    <button id="fCancel" class="btn btn-ghost">Cancel</button>
+<!-- TAX RECORD CARD + FLAG A RESTON HOUSE (bottom sheet) -->
+<div id="flagSheet" class="sheet sheet-bottom" hidden>
+  <div class="sheet-inner card-sheet">
+    <div class="grab"></div>
+    <button id="fX" class="sheet-x" aria-label="Close">✕</button>
+    <h2 id="fAddr" style="margin:2px 40px 0 0"></h2><div id="fMeta" class="hint" style="margin-top:2px"></div>
+    <div id="fBadges" class="badges"></div>
+    <div class="linkrow3" style="margin:10px 0"><a id="fStreet" class="linkbtn" target="_blank" rel="noopener">👀 Street View</a><a id="fZillow" class="linkbtn" target="_blank" rel="noopener">🏠 Zillow</a><a id="fCounty" class="linkbtn" target="_blank" rel="noopener">📜 County record</a></div>
+    <div id="taxCard" class="taxcard"></div>
+    <div id="fFlagBox">
+      <div class="big-label" style="margin-top:14px">What needs work?</div>
+      <div id="fTags" class="tag-grid"></div>
+      <label class="btn btn-photo" for="fPhoto" style="margin-top:10px">📷 Add photo</label>
+      <input id="fPhoto" type="file" accept="image/*" capture="environment" hidden>
+      <img id="fPhotoPrev" class="photo-preview" alt="" hidden>
+      <input id="fNote" class="note-input" placeholder="Note (optional)">
+      <button id="fSave" class="btn btn-save" style="margin-top:12px">🚩 FLAG THIS HOUSE</button>
+    </div>
+    <button id="fCancel" class="btn btn-ghost">Close</button>
+    <button id="fJump" class="btn btn-jump">🚩 Flag this house ↓</button>
   </div>
 </div>
 <nav class="bottomnav">

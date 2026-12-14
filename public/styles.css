@@ -91,3 +91,29 @@ select.field-input{appearance:auto}
 .sess{display:flex;justify-content:space-between;gap:8px;align-items:center;background:#0b1220;border-radius:10px;padding:10px;margin-bottom:8px}.sess .meta{color:var(--mute);font-size:12px}.sess .btn-small{flex:0 0 auto}
 .sess .linkbtn{flex:0 0 auto}
 [hidden]{display:none!important}
+
+/* tax record bottom sheet */
+.sheet-bottom{display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.sheet-bottom .sheet-inner.card-sheet{min-height:0;max-height:92vh;overflow-y:auto;width:100%;border-radius:20px 20px 0 0;padding:6px 14px 26px;box-shadow:0 -8px 30px rgba(0,0,0,.5);-webkit-overflow-scrolling:touch}
+.grab{width:44px;height:5px;border-radius:3px;background:#475569;margin:6px auto 10px}
+.sheet-x{position:absolute;right:10px;top:12px;background:#334155;color:#fff;border:0;border-radius:999px;width:38px;height:38px;font-size:17px;z-index:3}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.badge{border-radius:999px;padding:4px 10px;font-size:13px;font-weight:800}
+.badge.abs{background:#b45309;color:#fff}.badge.occ{background:#14532d;color:#bbf7d0}.badge.sold{background:#facc15;color:#422006}.badge.info{background:#334155;color:#e2e8f0}.badge.warn{background:#7f1d1d;color:#fecaca}
+.linkrow3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.linkrow3 .linkbtn{padding:11px 4px;font-size:13px}
+.taxcard{display:grid;gap:10px}
+.tc{background:#0b1220;border:1px solid var(--line);border-radius:14px;padding:11px 12px}
+.tc-h{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:800;margin-bottom:6px}
+.tc-big{font-size:26px;font-weight:900;line-height:1.1}.tc-sm{color:var(--mute);font-size:13px}
+.tc-name{font-size:19px;font-weight:800}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:15px}.kv span:nth-child(odd){color:var(--mute)}.kv span:nth-child(even){text-align:right;font-weight:600}
+.tc-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tc-skel{height:54px;border-radius:12px;background:linear-gradient(90deg,#1e293b,#27364d,#1e293b);background-size:200% 100%;animation:sk 1.2s infinite}
+@keyframes sk{to{background-position:-200% 0}}
+.tc-src{font-size:11.5px;color:var(--mute);line-height:1.4}
+.tc-err{background:#3b1d1d;border-radius:12px;padding:10px;font-size:14px}
+.up{color:#fca5a5}.down{color:#86efac}
+.hp-sold{box-shadow:0 0 0 3px #facc15,0 0 6px #000!important;transform:scale(1.25)}
+.leaflet-marker-icon.hp.hp-sold{width:16px!important;height:16px!important}
+.btn-tiny.on{background:#ca8a04}
+.btn-jump{position:sticky;bottom:-24px;margin:12px auto 0;background:#dc2626;font-size:16px;padding:12px 18px;width:100%;box-shadow:0 -6px 14px rgba(15,23,42,.9);z-index:4}

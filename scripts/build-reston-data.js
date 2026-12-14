@@ -136,7 +136,7 @@ const ZONES = [
   const condoOut = [...projects.values()].map((pr, i) => {
     const pts = pr.buildings.flatMap(b => b.pts); const lat = pts.reduce((s, p) => s + p[1], 0) / pts.length, lon = pts.reduce((s, p) => s + p[0], 0) / pts.length;
     const main = pr.buildings.slice().sort((a, b) => b.units - a.units)[0];
-    return { id: "c" + i, name: title(pr.name), a: title(main.base), z: pr.zip, buildings: pr.buildings.length, units: pr.units, lat: r6(lat), lon: r6(lon), zone: zoneOf([lon, lat]) };
+    return { id: "c" + i, name: title(pr.name), a: title(main.base), z: pr.zip, buildings: pr.buildings.length, units: pr.units, pins: [...new Set(pr.buildings.flatMap(b => [...b.pins]))], lat: r6(lat), lon: r6(lon), zone: zoneOf([lon, lat]) };
   });
   const condoBuildingAddresses = condoUnits.length;
 

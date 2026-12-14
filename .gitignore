@@ -7,3 +7,8 @@ data-store/
 !public/data/
 letter-design/
 reference/
+
+# runtime tax-record caches (owner names/mailing addresses fetched at runtime; never commit)
+data-store/parcel-cache/
+data-store/recent-sales.json
+parcel-cache/

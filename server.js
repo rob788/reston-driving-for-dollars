@@ -45,6 +45,7 @@ const writeJ = (f, o) => { fs.writeFileSync(f + ".tmp", JSON.stringify(o)); fs.r
 const R_META = readJ(path.join(DATA, "reston-meta.json"), null), R_STREETS = readJ(path.join(DATA, "reston-streets.json"), []),
       R_HOMES = readJ(path.join(DATA, "reston-homes.json"), []), R_CONDOS = readJ(path.join(DATA, "reston-condos.json"), []);
 const R_INDEX = COV.buildIndex(R_STREETS), SEG = new Map(R_STREETS.map(s => [s.id, s]));
+const PARCEL = require("./parcel.js")({ STORE, homes: R_HOMES, condos: R_CONDOS });
 const sessions = new Map(); // id -> {meta, points, tracker}
 fs.readdirSync(SDIR).filter(f => f.endsWith(".json")).forEach(f => { const s = readJ(path.join(SDIR, f)); if (s && s.id) loadSession(s); });
 function loadSession(s) { const tr = COV.Tracker(R_INDEX); (s.points || []).forEach(p => tr.add(p[0], p[1], p[2], p[3])); s.verified = tr.state.done; sessions.set(s.id, { s, tr }); return sessions.get(s.id); }
@@ -60,6 +61,7 @@ async function reston(req, res, u) {
   if (p === "/api/reston/streets") { const z = u.searchParams.get("zone"); return send(res, 200, z ? R_STREETS.filter(s => s.zone === z) : R_STREETS); }
   if (p === "/api/reston/homes") { const z = u.searchParams.get("zone"), t = u.searchParams.get("type"); return send(res, 200, R_HOMES.filter(h => (!z || h.zone === z) && (!t || h.t === t.toUpperCase()[0]))); }
   if (p === "/api/reston/condos") return send(res, 200, R_CONDOS);
+  if (p === "/api/reston/recent-sales") { const r = await PARCEL.recent(); return send(res, r.status, r.body); }
   if (p === "/api/sessions" && req.method === "POST") {
     const b = await body(req); if (!b.id) return send(res, 400, { error: "id required" });
     const x = sessions.get(b.id) || loadSession({ id: b.id, points: [], flags: [] });
@@ -122,6 +124,10 @@ const server = http.createServer(async (req, res) => {
       const d = await r.json(); const z = (d.bundle || [])[0];
       return send(res, r.ok ? 200 : r.status, z ? { value: z.zestimate, source: "Zillow Zestimate via Bridge (display only)" } : { error: "no Zestimate found" });
     }
+
+    // ---------- county tax record (live per-parcel lookup, 24h server cache) ----------
+    let pm = u.pathname.match(/^\/api\/parcel\/(.+)$/); if (pm) { const r = await PARCEL.parcel(pm[1]); return send(res, r.status, r.body); }
+    pm = u.pathname.match(/^\/api\/condo\/([\w-]+)$/); if (pm) { const r = await PARCEL.condo(pm[1]); return send(res, r.status, r.body); }
 
     // ---------- Reston coverage API ----------
     if (u.pathname.startsWith("/api/reston/") || u.pathname.startsWith("/api/sessions") || u.pathname.startsWith("/api/coverage") || u.pathname.startsWith("/api/flags") || u.pathname.startsWith("/api/assignments") || u.pathname === "/api/sim") return reston(req, res, u);

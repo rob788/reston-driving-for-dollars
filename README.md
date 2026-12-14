@@ -81,3 +81,20 @@ Zillow links and **Export flagged homes for BatchLeads**. Simulated drives are h
 - `scripts/build-reston-data.js`: rebuilds Reston data from Fairfax GIS
 - `server.js`: static server + key-holding proxy for Lob / skip trace / AVM
 - `screenshots-and-samples/`: phone screenshots, sample letter PDF, queue PDF, CSVs (2 TEST entries, not real distress observations)
+
+## County tax record card (tap any dot)
+
+Tapping a house or townhome pin opens a bottom-sheet card with the county's public tax record, looked up **live** on the server
+(`GET /api/parcel/:pin`, cached 24 h in `data-store/parcel-cache/`):
+
+| Field | Source | Freshness |
+|---|---|---|
+| Owner, co-owners, mailing address, sale history (buyer/seller) | Fairfax County iCARE public record page (`icare.fairfaxcounty.gov`), fetched per tapped parcel | county refreshes daily |
+| Assessed land / building / total (+ prior year), year built, sq ft, beds/baths, lot | Fairfax County open data, ArcGIS "Tax Administration Real Estate *" layers | county publishes weekly |
+| "Recently sold (12 months)" highlight | open-data Sales layer, bulk-fetched by the server (`GET /api/reston/recent-sales`) | refreshed on startup if >7 days old, then re-checked every 6 h |
+
+*Absentee owner* = the owner's mailing street differs from the property's street address. No MLS or paid data is used.
+Owner names, mailing addresses and bulk tax files are **never committed**: they are fetched at runtime and live only in
+`data-store/` (gitignored). The free Render plan wipes `data-store/` on restart, which just means the cache refills.
+Flagging a house copies owner name/mailing/assessment into the saved property so letters go to the owner's mailing address.
+`node test-taxcard.js` taps real map pins on a running app and screenshots the card.
