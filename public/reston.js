@@ -92,7 +92,7 @@
     posMarker = L.circleMarker([0, 0], { radius: 9, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 });
     if (active) trail.setLatLngs(active.points.map(p => [p[0], p[1]]));
   }
-  function drawFlags() { if (!flagLayer) return; flagLayer.clearLayers(); allFlags().forEach(f => L.circleMarker([f.lat, f.lon], { radius: 8, color: "#fff", weight: 2, fillColor: "#dc2626", fillOpacity: 1 }).bindPopup(`<b>${esc(f.address)}</b><br>${(f.tags || []).map(t => esc(APP().tagLabel(t))).join(", ")}${f.sim ? "<br><i>SIMULATED</i>" : ""}`).addTo(flagLayer)); }
+  function drawFlags() { if (!flagLayer) return; if (homeMarkers.length) paintSold(); flagLayer.clearLayers(); allFlags().forEach(f => L.circleMarker([f.lat, f.lon], { radius: 8, color: "#fff", weight: 2, fillColor: "#dc2626", fillOpacity: 1 }).bindPopup(`<b>${esc(f.address)}</b><br>${(f.tags || []).map(t => esc(APP().tagLabel(t))).join(", ")}${f.sim ? "<br><i>SIMULATED</i>" : ""}`).addTo(flagLayer)); }
   function allFlags() { const m = new Map(); (adminFlags || []).forEach(f => m.set(f.id, f)); localFlags.forEach(f => m.set(f.id, f)); return [...m.values()]; }
   let adminFlags = [];
 
@@ -170,8 +170,9 @@
   const dstr = iso => { if (!iso) return "—"; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); };
   const kv = rows => `<div class="kv">${rows.filter(r => r[1] != null && r[1] !== "").map(r => `<span>${esc(r[0])}</span><span>${esc(r[1])}</span>`).join("")}</div>`;
   const cardSkeleton = () => `<div class="tc-skel"></div><div class="tc-skel" style="height:80px"></div><div class="tc-skel"></div>`;
-  let RECENT = {}, soldOn = false, homeMarkers = [];
-  const hIcon = (t, sold) => L.divIcon({ className: "hp hp-" + t + (sold ? " hp-sold" : ""), iconSize: [16, 16] });
+  let RECENT = {}, onlySold = false, homeMarkers = [];
+  const hIcon = (t, sold, flagged) => L.divIcon({ className: "hp hp-" + t + (sold ? " hp-sold" : "") + (flagged ? " hp-flagged" : ""), iconSize: [16, 16] });
+  const flaggedIds = () => new Set(allFlags().map(f => f.homeId).filter(Boolean));
 
   function renderCard(d, h) {
     const o = d.owner, a = d.assessed, w = d.dwelling, ls = d.lastSale, rs = RECENT[h.pin], badges = [];
@@ -250,8 +251,21 @@
   $("#fX").onclick = closeSheet;
   $("#fJump").onclick = () => { $("#fFlagBox").scrollIntoView({ behavior: "smooth", block: "start" }); $("#fJump").hidden = true; };
   $("#flagSheet").addEventListener("click", e => { if (e.target.id === "flagSheet") closeSheet(); });
-  async function loadRecent() { try { const r = await fetch("/api/reston/recent-sales"); if (!r.ok) return; const d = await r.json(); RECENT = d.sales || {}; $("#rSold").title = `${d.parcels} Reston parcels sold since ${d.since} (county data, as of ${d.asOf.slice(0, 10)})`; if (soldOn) paintSold(); } catch {} }
-  function paintSold() { homeMarkers.forEach(mk => { const s = soldOn && RECENT[mk._home.pin]; if (s || mk._sold) { mk._sold = !!s; mk.setIcon(hIcon(mk._home.t, !!s)); } }); }
+  let recentTries = 0;
+  async function loadRecent() {
+    try { const r = await fetch("/api/reston/recent-sales"); if (!r.ok) throw 0; const d = await r.json();
+      RECENT = d.sales || {}; $("#rSold").title = `${d.parcels} Reston parcels sold since ${d.since} (county data, as of ${d.asOf.slice(0, 10)})`; paintSold(); }
+    catch { if (++recentTries <= 12) setTimeout(loadRecent, 10000); } // cold start: server may still be fetching the county sales list
+  }
+  // Recently sold (last 12 months) = blue dot by default. A flagged home keeps red (flagged styling wins over blue).
+  function paintSold() {
+    if (!homeCluster) return; const fl = flaggedIds(), show = [], hide = [];
+    homeMarkers.forEach(mk => { const h = mk._home, sold = !!RECENT[h.pin], flagged = fl.has(h.id);
+      if (mk._sold !== sold || mk._flagged !== flagged) { mk._sold = sold; mk._flagged = flagged; mk.setIcon(hIcon(h.t, sold, flagged)); }
+      (onlySold && !sold ? hide : show).push(mk); });
+    const has = new Set(homeCluster.getLayers());
+    homeCluster.removeLayers(hide.filter(m => has.has(m))); homeCluster.addLayers(show.filter(m => !has.has(m)));
+  }
   $("#fPhoto") && ($("#fPhoto").onchange = e => { const f = e.target.files[0]; if (!f) return; const img = new Image(), url = URL.createObjectURL(f);
     img.onload = () => { const s = Math.min(1, 640 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = img.width * s; c.height = img.height * s; c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); flagPhoto = c.toDataURL("image/jpeg", .6); $("#fPhotoPrev").src = flagPhoto; $("#fPhotoPrev").hidden = false; URL.revokeObjectURL(url); }; img.src = url; });
   $("#fCancel") && ($("#fCancel").onclick = closeSheet);
@@ -393,7 +407,8 @@
   on("#rStart", () => { if (startSession({})) startGps(); });
   on("#rPause", pause); on("#rResume", resume); on("#rEnd", () => { if (confirm("End this drive?")) end(); });
   on("#rSim", () => { if (active && active.sim) return; simulate(); });
-  on("#rSold", () => { soldOn = !soldOn; $("#rSold").classList.toggle("on", soldOn); paintSold(); if (soldOn) $("#rStatus").textContent = `💰 ${Object.keys(RECENT).length ? "Highlighting homes sold in the last 12 months (county sales data)" : "Loading recent sales…"}`; });
+  on("#rSold", () => { onlySold = !onlySold; const b = $("#rSold"); b.classList.toggle("on", onlySold); b.textContent = onlySold ? "🔵 Showing only sold <12 mo" : "🔵 Only sold <12 mo"; paintSold();
+    const n = homeMarkers.filter(m => RECENT[m._home.pin]).length; $("#rStatus").textContent = !Object.keys(RECENT).length ? "🔵 Loading county sales data\u2026" : onlySold ? `🔵 Showing only the ${n} homes sold in the last 12 months. Tap again to show all.` : "Showing all homes. Blue dots = sold in the last 12 months."; });
   on("#rCondos", () => { if (!dmap) return; const b = $("#rCondos"); if (dmap.hasLayer(condoLayer)) { dmap.removeLayer(condoLayer); b.textContent = "🏢 Show condos"; } else { condoLayer.addTo(dmap); b.textContent = "🏢 Hide condos"; } });
   on("#rLocate", () => { if (posMarker && dmap.hasLayer(posMarker)) dmap.setView(posMarker.getLatLng(), 17); else { const z = ZONES.find(x => x.id === $("#rZone").value); dmap.setView(z ? z.center : [38.955, -77.35], z ? 15 : 13); } });
   $("#rZone") && ($("#rZone").onchange = () => { recolorAll(); renderDriverStats(); const z = ZONES.find(x => x.id === $("#rZone").value); if (dmap) dmap.setView(z ? z.center : [38.955, -77.35], z ? 15 : 13); });

@@ -113,7 +113,9 @@ select.field-input{appearance:auto}
 .tc-src{font-size:11.5px;color:var(--mute);line-height:1.4}
 .tc-err{background:#3b1d1d;border-radius:12px;padding:10px;font-size:14px}
 .up{color:#fca5a5}.down{color:#86efac}
-.hp-sold{box-shadow:0 0 0 3px #facc15,0 0 6px #000!important;transform:scale(1.25)}
-.leaflet-marker-icon.hp.hp-sold{width:16px!important;height:16px!important}
 .btn-tiny.on{background:#ca8a04}
 .btn-jump{position:sticky;bottom:-24px;margin:12px auto 0;background:#dc2626;font-size:16px;padding:12px 18px;width:100%;box-shadow:0 -6px 14px rgba(15,23,42,.9);z-index:4}
+.hp.hp-sold,.hp-sold-sw{background:#2563eb!important}
+.hp-sold-sw{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 2px #000}
+.hp.hp-flagged{background:#dc2626!important}
+.btn-tiny.on{background:#2563eb!important}
