@@ -144,3 +144,11 @@ Free public notices, fetched by the server at runtime and shown on the map, the 
 - The TACS notice lists owner names; the server does **not** store them.
 - `/api/skiptrace` is now behind the same `ADMIN_PASSWORD` as direct mail.
 - Tests: `node test-signals.js` (parsers + matching, synthetic fixtures), `node test-signals-ui.js` (phone-size UI against a seeded cache).
+
+## Mail-house export (added Dec 16, 2026)
+
+**📬 Export mail-house list** (List tab and Admin → Flagged properties) downloads a CSV for a print-and-mail company such as REIPrintMail. It is the full flagged list so far, one row per home, so each monthly download is the updated list.
+
+Columns: Owner Name, Mailing Street, Mailing City, Mailing State, Mailing Zip, Property Street, Property City, Property State, Property Zip, Mail To, Date Added, Parcel ID.
+
+The mailing address is the owner's mailing address from the county record. If that is missing, the row uses the property address and the Mail To column says so. Test and simulated rows are left out. Homes flagged by a driver are included, and their owner mailing address is looked up from the county record at export time.

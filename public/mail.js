@@ -163,6 +163,55 @@
     } catch (e) { box.textContent = e.message === "cancelled" ? "Locked. Tap Unlock." : e.message; }
   }
 
+
+  // ---------- mail-house export (REIPrintMail or similar) ----------
+  // One row per flagged home, cumulative, so each monthly download is the updated full list.
+  // Uses the owner's mailing address from the county record; falls back to the house only when that is missing.
+  function splitProp(p) {
+    const parsed = parseMailing(p.standardized) || parseMailing(p.address);
+    if (parsed) return parsed;
+    const raw = String(p.standardized || p.address || "");
+    return { street: raw.split(",")[0].trim(), city: "Reston", state: "VA", zip: (raw.match(/\b(\d{5})\b/) || [])[1] || "" };
+  }
+  async function exportMailHouse(btn) {
+    const label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Looking up owner mailing addresses…"; }
+    try {
+      const items = await gatherFlagged();
+      const seen = new Set(), rows = [];
+      items.forEach(p => {
+        const key = p.parcelId || String(p.standardized || p.address || "").toUpperCase();
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        const r = recipientOf(p), m = r.mailing || {}, prop = splitProp(p);
+        rows.push([
+          nameOf(p),
+          m.street || "", m.city || "", m.state || "", m.zip || "",
+          prop.street || "", prop.city || "", prop.state || "", prop.zip || "",
+          r.toHouse ? "Property address (owner mailing not on file)" : "Owner mailing address",
+          (p.createdAt || p.at || "").slice(0, 10),
+          p.parcelId || ""
+        ]);
+      });
+      if (!rows.length) { alert("No flagged homes yet."); return; }
+      rows.sort((a, b) => String(a[10]).localeCompare(String(b[10])) || String(a[5]).localeCompare(String(b[5])));
+      APP().downloadCsv([
+        ["Owner Name", "Mailing Street", "Mailing City", "Mailing State", "Mailing Zip", "Property Street", "Property City", "Property State", "Property Zip", "Mail To", "Date Added", "Parcel ID"],
+        ...rows
+      ], "mail-house-list");
+      const missing = rows.filter(r => r[9] !== "Owner mailing address").length;
+      if (missing) alert(`${rows.length} home${rows.length === 1 ? "" : "s"} exported. ${missing} ${missing === 1 ? "has" : "have"} no owner mailing address on file, so ${missing === 1 ? "it is" : "they are"} set to the property address. Check the Mail To column.`);
+    } catch (e) {
+      alert("Could not build the mail-house list. " + (e && e.message ? e.message : ""));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  }
+  document.addEventListener("click", e => {
+    const b = e.target.closest("#mailHouseBtn, #aMailHouse");
+    if (b) exportMailHouse(b);
+  });
+
   document.addEventListener("click", e => { const b = e.target.closest('.bottomnav button[data-tab="admin"]'); if (b) setTimeout(renderAdmin, 50); });
   loadStatus().then(() => { renderAdmin(); if (APP().renderAll) APP().renderAll(); });
   window.D4D_MAIL = { banner, renderCard, renderAdmin, status: () => status, _mailOne: mailOne, _mailAll: mailAll };

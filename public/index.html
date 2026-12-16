@@ -57,6 +57,7 @@
     <div class="list-actions">
       <button id="csvBtn" class="btn btn-small">⬇️ Export CSV</button>
       <button id="batchBtn" class="btn btn-small">📤 Export for BatchLeads</button>
+      <button id="mailHouseBtn" class="btn btn-small">📬 Export mail-house list</button>
       <button id="campAllBtn" class="btn btn-small">✉️ Campaign for all not yet mailed</button>
     </div>
     <div id="listWrap"></div>
@@ -112,7 +113,9 @@
     <div class="card"><div class="big-label">Driver sessions</div><div id="aSessions"></div></div>
     <div class="card" id="aSignals"><div class="big-label">Distress signals</div><div class="hint">Loading…</div></div>
     <div class="card" id="aMail"></div>
-    <div class="card"><div class="big-label">Flagged properties</div><button id="aExport" class="btn btn-small" style="width:100%;margin-bottom:8px">📤 Export flagged homes (CSV, optional)</button><div id="aFlags"></div></div>
+    <div class="card"><div class="big-label">Flagged properties</div><button id="aExport" class="btn btn-small" style="width:100%;margin-bottom:8px">📤 Export flagged homes (CSV, optional)</button>
+      <button id="aMailHouse" class="btn btn-small" style="width:100%;margin-bottom:8px">📬 Export mail-house list (full list)</button>
+      <div class="hint" style="margin-bottom:8px">Mail-house list: every flagged home so far, with the owner name and the owner's mailing address, ready to upload to a print-and-mail company.</div><div id="aFlags"></div></div>
     <div class="card hint" id="aSources">Streets, addresses and property types: Fairfax County GIS open data. Boundary: Reston CDP (U.S. Census 2020).</div>
   </section>
   <!-- MAIL QUEUE -->
