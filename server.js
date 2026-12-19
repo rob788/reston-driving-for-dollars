@@ -11,14 +11,14 @@ const E = process.env, PORT = +E.PORT || 8080;
 const BATCH = E.BATCHDATA_API_KEY || "", BRIDGE = E.BRIDGE_ZESTIMATE_TOKEN || "";
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".ttf": "font/ttf", ".webmanifest": "application/manifest+json" };
 
-function send(res, code, obj) { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); }
+function send(res, code, obj) { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); }
 function body(req) { return new Promise(r => { let b = ""; req.on("data", c => b += c); req.on("end", () => { try { r(JSON.parse(b || "{}")); } catch { r({}); } }); }); }
 function splitCityLine(s) { const m = (s || "").match(/^(.*?),?\s+([A-Z]{2})\s+(\d{5})(-\d{4})?$/i); return m ? { city: m[1].replace(/,$/, ""), state: m[2].toUpperCase(), zip: m[3] } : null; }
 const escH = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
 // ================= Reston drive tracking =================
 const COV = require("./public/coverage.js");
-const DATA = path.join(ROOT, "data"), STORE = path.join(__dirname, "data-store"), SDIR = path.join(STORE, "sessions");
+const DATA = path.join(ROOT, "data"), STORE = process.env.DATA_STORE ? path.resolve(process.env.DATA_STORE) : path.join(__dirname, "data-store"), SDIR = path.join(STORE, "sessions");
 fs.mkdirSync(SDIR, { recursive: true });
 const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 const writeJ = (f, o) => { fs.writeFileSync(f + ".tmp", JSON.stringify(o)); fs.renameSync(f + ".tmp", f); };
@@ -28,6 +28,8 @@ const R_INDEX = COV.buildIndex(R_STREETS), SEG = new Map(R_STREETS.map(s => [s.i
 const LOBMAIL = require("./lob.js")({ STORE });
 const PARCEL = require("./parcel.js")({ STORE, homes: R_HOMES, condos: R_CONDOS });
 const SIGNALS = require("./signals.js")({ STORE, homes: R_HOMES, condos: R_CONDOS, ags: PARCEL.ags });
+const SHEETS = require("./sheets.js")({ getSignals: () => { try { return SIGNALS.compute(); } catch (e) { return null; } } });
+SHEETS.hydrate(() => flagsAll(), flags => writeJ(path.join(STORE, "flags.json"), flags));
 const sessions = new Map(); // id -> {meta, points, tracker}
 fs.readdirSync(SDIR).filter(f => f.endsWith(".json")).forEach(f => { const s = readJ(path.join(SDIR, f)); if (s && s.id) loadSession(s); });
 function loadSession(s) { const tr = COV.Tracker(R_INDEX); (s.points || []).forEach(p => tr.add(p[0], p[1], p[2], p[3])); s.verified = tr.state.done; sessions.set(s.id, { s, tr }); return sessions.get(s.id); }
@@ -65,8 +67,18 @@ async function reston(req, res, u) {
     const miles = Object.keys(out).reduce((t, id) => t + (SEG.get(id) ? SEG.get(id).len : 0), 0) / 1609.34;
     return send(res, 200, { segments: out, driven: Object.keys(out).length, total: R_STREETS.length, drivenMiles: +miles.toFixed(2), totalMiles: R_META && R_META.counts.residentialMiles, method: "server-verified from raw GPS breadcrumbs (coverage.js)" });
   }
-  if (p === "/api/flags" && req.method === "POST") { const b = await body(req); const all = flagsAll().filter(f => f.id !== b.id); all.push({ ...b, receivedAt: new Date().toISOString() }); writeJ(path.join(STORE, "flags.json"), all);
-    if (b.sessionId && sessions.get(b.sessionId)) { const x = sessions.get(b.sessionId); x.s.flags = [...new Set([...(x.s.flags || []), b.id])]; saveSession(x); } return send(res, 200, { ok: true, total: all.length }); }
+  if (p === "/api/flags" && req.method === "POST") {
+    const b = await body(req); const skipSheet = !!b.skipSheet; delete b.photo; delete b.skipSheet;
+    const saved = await SHEETS.locked(() => {
+      const all = flagsAll(); const idx = all.findIndex(f => b.id && f.id === b.id); const now = new Date().toISOString();
+      const row = idx >= 0 ? SHEETS.mergeOne(all[idx], { ...b, receivedAt: now }) : { ...b, receivedAt: now };
+      if (idx >= 0) all[idx] = row; else all.push(row);
+      writeJ(path.join(STORE, "flags.json"), all); return row;
+    });
+    if (saved.sessionId && sessions.get(saved.sessionId)) { const x = sessions.get(saved.sessionId); x.s.flags = [...new Set([...(x.s.flags || []), saved.id])]; saveSession(x); }
+    if (!skipSheet) SHEETS.syncOne(saved);
+    return send(res, 200, { ok: true, total: flagsAll().length, sheet: SHEETS.publicStatus().configured ? "queued" : "not-configured" });
+  }
   if (p === "/api/flags") return send(res, 200, flagsAll().filter(f => includeSim || !f.sim));
   if (p === "/api/assignments" && req.method === "POST") { const b = await body(req); const a = readJ(path.join(STORE, "assignments.json"), {}); a[b.zone] = b.driver || ""; writeJ(path.join(STORE, "assignments.json"), a); return send(res, 200, a); }
   if (p === "/api/assignments") return send(res, 200, readJ(path.join(STORE, "assignments.json"), {}));
@@ -110,6 +122,10 @@ const server = http.createServer(async (req, res) => {
     let pm = u.pathname.match(/^\/api\/parcel\/(.+)$/); if (pm) { const r = await PARCEL.parcel(pm[1]); return send(res, r.status, r.body); }
     pm = u.pathname.match(/^\/api\/condo\/([\w-]+)$/); if (pm) { const r = await PARCEL.condo(pm[1]); return send(res, r.status, r.body); }
 
+    // ---------- Google Sheet (Brivity). Status is public and contains no secret or URL. ----------
+    if (u.pathname === "/api/sheets/status") return send(res, 200, SHEETS.publicStatus());
+    if (u.pathname === "/api/sheets/sync" && req.method === "POST") { const r = await SHEETS.syncAll(flagsAll()); return send(res, 200, r); }
+
     // ---------- Reston coverage API ----------
     if (u.pathname.startsWith("/api/reston/") || u.pathname.startsWith("/api/sessions") || u.pathname.startsWith("/api/coverage") || u.pathname.startsWith("/api/flags") || u.pathname.startsWith("/api/assignments") || u.pathname === "/api/sim") return reston(req, res, u);
 
@@ -119,4 +135,5 @@ const server = http.createServer(async (req, res) => {
     fs.readFile(p, (err, data) => { if (err) { res.writeHead(404); return res.end("not found"); } res.writeHead(200, { "Content-Type": TYPES[path.extname(p)] || "application/octet-stream" }); res.end(data); });
   } catch (err) { send(res, 500, { error: String(err) }); }
 });
-server.listen(PORT, "0.0.0.0", () => { console.log(`Reston data: ${R_META ? JSON.stringify(R_META.counts) : "MISSING (run node scripts/build-reston-data.js)"} | sessions on file: ${sessions.size}`); console.log(`Driving for Dollars running: http://localhost:${PORT}  | mail: ${E.LOB_API_KEY ? (E.LOB_API_KEY.startsWith("test_") ? "Lob TEST" : "Lob LIVE") : "not connected"}${E.ADMIN_PASSWORD ? "" : " (locked: ADMIN_PASSWORD not set)"} | skip trace: ${BATCH ? "BatchData" : "not connected"} | AVM: ${BRIDGE ? "Bridge" : "not connected"}`); });
+server.listen(PORT, "0.0.0.0", () => { console.log(`Reston data: ${R_META ? JSON.stringify(R_META.counts) : "MISSING (run node scripts/build-reston-data.js)"} | sessions on file: ${sessions.size}`); console.log(`Driving for Dollars running: http://localhost:${PORT}  | mail: ${E.LOB_API_KEY ? (E.LOB_API_KEY.startsWith("test_") ? "Lob TEST" : "Lob LIVE") : "not connected"}${E.ADMIN_PASSWORD ? "" : " (locked: ADMIN_PASSWORD not set)"} | skip trace: ${BATCH ? "BatchData" : "not connected"} | AVM: ${BRIDGE ? "Bridge" : "not connected"} | sheet: ${E.GOOGLE_SHEET_WEBHOOK_URL ? "connected" : "not configured"}`); });
+SHEETS.whenReady().then(() => { const s = SHEETS.publicStatus(); if (!s.configured) return; if (s.lastError) console.log("sheet: startup read failed:", s.lastError); else if (s.hydratedCount) console.log(`sheet: restored ${s.hydratedCount} flagged home(s) from the Google Sheet`); });

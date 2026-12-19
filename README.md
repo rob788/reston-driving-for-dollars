@@ -57,7 +57,7 @@ Tap any house pin → tags/photo/note → 🚩 Flag (goes into the List tab, Bat
 counts those segments in Admin. Raw tracks are kept per session in `data-store/sessions/*.json` (driver, timestamps, accuracy).
 
 **Admin:** overall % and miles, zone progress + assignment, searchable driven/missed street list, session log with ▶ Replay, flagged homes with
-Zillow links and **Export flagged homes for BatchLeads**. Simulated drives are hidden unless "include simulated drives" is ticked; 🧹 removes them.
+Zillow links and **Export flagged homes for BatchLeads**. **Google Sheet** shows whether flagged homes are syncing to Brivity and has **Sync all to Google Sheet**. Simulated drives are hidden unless "include simulated drives" is ticked; 🧹 removes them.
 
 **Tests:** `node test-reston.js` (real `watchPosition` path; deletes its own session) and `node test-reston-sim.js` (simulation + admin screenshots).
 
@@ -79,7 +79,9 @@ Zillow links and **Export flagged homes for BatchLeads**. Simulated drives are h
 - `public/config.js`: sender name/address/phone (footer: 11600 Sunrise Valley Dr, Suite 470; phone (703) 539-5534, swap to 703-587-0995 on Rob's say-so), distress tags, campaign timing
 - `public/reston.js`, `public/coverage.js`: Reston driver mode, admin, coverage matcher
 - `scripts/build-reston-data.js`: rebuilds Reston data from Fairfax GIS
-- `server.js`: static server + key-holding proxy for Lob / skip trace / AVM
+- `server.js`: static server + key-holding proxy for Lob / skip trace / AVM + Google Sheet sync
+- `sheets.js`: formats flagged homes and talks to the Google Sheet webhook
+- `scripts/google-sheet-sync.gs`: Apps Script to paste into the CAZA Google Sheet
 - `screenshots-and-samples/`: phone screenshots, sample letter PDF, queue PDF, CSVs (2 TEST entries, not real distress observations)
 
 ## County tax record card (tap any dot)
@@ -152,3 +154,51 @@ Free public notices, fetched by the server at runtime and shown on the map, the 
 Columns: Owner Name, Mailing Street, Mailing City, Mailing State, Mailing Zip, Property Street, Property City, Property State, Property Zip, Mail To, Date Added, Parcel ID.
 
 The mailing address is the owner's mailing address from the county record. If that is missing, the row uses the property address and the Mail To column says so. Test and simulated rows are left out. Homes flagged by a driver are included, and their owner mailing address is looked up from the county record at export time.
+
+## Google Sheet sync (Brivity) — $0/month
+
+Flagged homes are pushed to a Google Sheet as they are saved, one row per parcel, so Ali Davar's Brivity automation can pick them up. The same sheet is the backup for the Render free plan: `data-store/` is wiped on restart, and the server reads the sheet back when the local flagged list is empty.
+
+No Google Cloud project, no service-account JSON, and no Render disk. An Apps Script web app on a normal Google Sheet is free.
+
+Sync never blocks flagging. If the URL is blank, or Google is down, the flag still saves on the phone and on the server. Admin → **Google Sheet** shows Connected, Not connected, or the last error, and **Sync all to Google Sheet** backfills. Test rows and simulated drives are not sent.
+
+### Columns
+
+Same mailing split as the mail-house export, plus the CRM fields Brivity needs:
+
+Timestamp, Updated At, Lead Status, Sync Status, Synced At, Property ID, Parcel ID, Dedupe Key, Property Address, Property Street, Property City, Property State, Property Zip, Owner Name, Owner Mailing Address, Mailing Street, Mailing City, Mailing State, Mailing Zip, Mail To, Distress Tags, Tag Ids, Distress Signals, Driver Notes, Driver Name, Home Type, Zone, Assessed Value, Assessed Year, Year Built, Sq Ft, Last Sale Date, Last Sale Price, Absentee Owner, Latitude, Longitude, County, County Record URL, Home ID.
+
+`Lead Status` starts as **New**. A later update does not change it, so Brivity (or a person) can move a lead on without the next flag resetting it. `Dedupe Key` is the parcel id when we have one, otherwise the property id, otherwise the address. `Mail To` matches the mail-house export: owner mailing, or the property address when the county mailing address is missing.
+
+### Set it up
+
+1. In the CAZA Google account (the one Brivity can read), create a blank spreadsheet. Name it something like `CAZA Driving for Dollars`.
+2. **Extensions → Apps Script**. Delete the placeholder and paste the whole file `scripts/google-sheet-sync.gs`.
+3. Set `SECRET` at the top to a long random string. Leave it as `""` only for a quick local test.
+4. **Deploy → New deployment**. Click the gear → **Web app**.
+   - Execute as: **Me**
+   - Who has access: **Anyone**
+5. Authorize the script. It only reads and writes this spreadsheet. Copy the web app URL (it ends in `/exec`).
+6. On Render, open the `reston-driving-for-dollars` service → **Environment** and set:
+
+   | Variable | Value |
+   |---|---|
+   | `GOOGLE_SHEET_WEBHOOK_URL` | the `/exec` URL |
+   | `GOOGLE_SHEET_WEBHOOK_SECRET` | the same string as `SECRET` |
+
+7. Save. Render redeploys. Open the app → **Admin → Google Sheet**. It should say **Connected**.
+8. Point Ali's Brivity automation at the **Flagged Properties** tab. New leads are the rows whose Lead Status is `New`.
+
+Changing the script later: **Deploy → Manage deployments → Edit → New version**. The URL stays the same.
+
+The webhook URL and secret stay on the server. They are not sent to the phone and not written into the sheet.
+
+### Environment variables
+
+| Variable | Required | What it does |
+|---|---|---|
+| `GOOGLE_SHEET_WEBHOOK_URL` | to sync | Apps Script web app URL. Blank = sync off, flagging still works. |
+| `GOOGLE_SHEET_WEBHOOK_SECRET` | recommended | Must match `SECRET` in the Apps Script. Requests without it are rejected when `SECRET` is set. |
+
+Tests: `node test-sheets.js` (payload shape, upsert/dedupe, startup restore, failures). No Google account needed.

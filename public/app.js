@@ -108,6 +108,7 @@
       $("#saveMsg").textContent = r.source ? `✅ Saved & found in ${r.county} County records.` : "✅ Saved. County record not found automatically (see details).";
     } catch (e) { p.lookupStatus = "failed"; p.lookupErrors = [String(e)]; }
     save();
+    pushSheetFlag(props.find(x => x.id === id));
   }
 
   // ---------- map ----------
@@ -193,7 +194,7 @@
       <button class="btn btn-ghost danger" id="delBtn">Delete this house</button>`;
     $("#sheet").hidden = false; $("#sheet").scrollTop = 0;
     if (window.D4D_MAIL) window.D4D_MAIL.renderCard($("#lobSec"), p);
-    $("#saveEd").onclick = () => { p.ownerName = $("#ownName").value.trim() || null; p.ownerMailing = $("#ownMail").value.trim() || null; p.note = $("#noteEd").value; save(); openDetail(id); };
+    $("#saveEd").onclick = () => { p.ownerName = $("#ownName").value.trim() || null; p.ownerMailing = $("#ownMail").value.trim() || null; p.note = $("#noteEd").value; p.updatedAt = new Date().toISOString(); save(); pushSheetFlag(p); openDetail(id); };
     $("#pdfBtn").onclick = () => downloadPdf([p], [1], [fmtDate(new Date())], "letter");
     if ($("#pdf3Btn")) $("#pdf3Btn").onclick = () => downloadPdf([p], [1, 2, 3], [1, 2, 3].map(() => fmtDate(new Date())), "options-letters");
     $("#oneBtn").onclick = () => queue([p], [0]);
@@ -309,5 +310,28 @@
     p = Object.assign({ id: uid(), createdAt: new Date().toISOString(), occupants: [], lookupStatus: "pending" }, p);
     props.unshift(p); save(); enrich(p.id); return p;
   }
-  window.D4D_APP = { save, fmtDate, renderAll, openDetail, showTab, addProperty, exportBatchLeads, getProps: () => props, tagLabel, zillowUrl: p => L_.zillowUrl(p), downloadCsv };
+  // Push a flagged home to the server (and from there to the Google Sheet). Never blocks the UI.
+  function flagPayload(p) {
+    return {
+      id: p.flagId || ("p-" + p.id), homeId: p.restonHomeId || p.homeId || null,
+      address: p.standardized || p.address, lat: p.lat, lon: p.lon,
+      zip: p.zip || (String(p.standardized || p.address || "").match(/\b(\d{5})\b/) || [])[1] || null,
+      homeType: p.homeType || null, parcelId: p.parcelId || null, zone: p.zone || null,
+      tags: p.tags || [], note: p.note || "", driver: p.driver || "", sessionId: p.sessionId || null,
+      sim: !!p.test, test: !!p.test, at: p.createdAt, updatedAt: p.updatedAt || new Date().toISOString(),
+      ownerName: p.ownerName || null, ownerMailing: p.ownerMailing || null, ownerMailingParts: p.ownerMailingParts || null,
+      ownerWithheld: !!p.ownerWithheld, absentee: p.absentee === true ? true : p.absentee === false ? false : null,
+      assessedValue: p.assessedValue == null ? null : p.assessedValue, assessedYear: p.assessedYear || null,
+      yearBuilt: p.yearBuilt || null, sqft: p.sqft || null, lastSaleDate: p.lastSaleDate || null, lastSalePrice: p.lastSalePrice == null ? null : p.lastSalePrice,
+      recordUrl: p.recordUrl || null, county: p.county || null
+    };
+  }
+  function pushSheetFlag(p, attempt) {
+    if (!p || p.test) return;
+    const n = attempt || 0;
+    fetch("/api/flags", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(flagPayload(p)) })
+      .then(r => { if (!r.ok && n < 2) setTimeout(() => pushSheetFlag(p, n + 1), 4000); })
+      .catch(() => { if (n < 2) setTimeout(() => pushSheetFlag(p, n + 1), 4000); });
+  }
+  window.D4D_APP = { save, fmtDate, renderAll, openDetail, showTab, addProperty, exportBatchLeads, getProps: () => props, tagLabel, zillowUrl: p => L_.zillowUrl(p), downloadCsv, flagPayload, pushSheetFlag };
 })();

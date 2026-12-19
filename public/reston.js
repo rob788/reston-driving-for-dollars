@@ -32,9 +32,9 @@
   const isDriven = id => !!(tracker && tracker.state.done[id]) || !!serverCov[id];
 
   // ---------- outbox (works on spotty signal) ----------
-  function enqueue(item) { outbox.push(item); sv(K.outbox, outbox); updOutbox(); }
+  function enqueue(item) { outbox.push(item); sv(K.outbox, outbox); updOutbox(); if (item.type === "flag") flush(); }
   async function flush() {
-    if (!outbox.length || flush.busy) return; flush.busy = true;
+    if (!outbox.length || flush.busy) return; flush.busy = true; let ok = false;
     try {
       // merge consecutive point batches per session
       while (outbox.length) {
@@ -44,8 +44,8 @@
         else { r = await fetch(it.type === "flag" ? "/api/flags" : "/api/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(it.data) }); if (!r.ok) throw 0; outbox.shift(); }
         sv(K.outbox, outbox);
       }
-      serverOnline = true;
-    } catch { serverOnline = false; } finally { flush.busy = false; updOutbox(); }
+      serverOnline = true; ok = true;
+    } catch { serverOnline = false; } finally { flush.busy = false; updOutbox(); if (ok && outbox.some(i => i.type === "flag")) flush(); }
   }
   function updOutbox() { const n = outbox.reduce((t, i) => t + (i.points ? i.points.length : 1), 0); if ($("#rSync")) $("#rSync").textContent = n ? `☁️ ${n} waiting to upload` : (serverOnline ? "☁️ synced" : "☁️ offline (saved on phone)"); }
 
@@ -306,12 +306,12 @@
       lastSaleDate: s ? s.iso : null, lastSalePrice: s ? s.price : null, recordUrl: d.links && d.links.icare, countySource: "Fairfax County iCARE + open data, " + new Date().toISOString().slice(0, 10) };
   }
   function saveFlag(h, tags, note, photo, simulated) {
-    const address = `${h.a}, Reston, VA ${h.z}`, s = active;
+    const address = `${h.a}, Reston, VA ${h.z}`, s = active, county = countyFields(h);
     const f = { id: "f-" + uid(), homeId: h.id, address, lat: h.lat, lon: h.lon, zip: h.z, homeType: h.t === "S" ? "Single-family" : "Townhome", parcelId: h.pin, zone: h.zone, tags, note,
-      driver: s ? s.driver : (localStorage.getItem(K.driver) || ""), sessionId: s ? s.id : null, sim: !!simulated || !!(s && s.sim), at: new Date().toISOString() };
+      driver: s ? s.driver : (localStorage.getItem(K.driver) || ""), sessionId: s ? s.id : null, sim: !!simulated || !!(s && s.sim), at: new Date().toISOString(), county: "Fairfax", ...county };
     localFlags.push(f); sv(K.flags, localFlags); enqueue({ type: "flag", data: f }); if (s) s.flags.push(f.id);
     APP().addProperty({ address, standardized: address.toUpperCase(), lat: h.lat, lon: h.lon, county: "Fairfax", parcelId: h.pin, tags, note: (f.sim ? "SIMULATED DRIVE – test flag, not a real observation. " : "") + note, photo,
-      homeType: f.homeType, restonHomeId: h.id, driver: f.driver, sessionId: f.sessionId, test: f.sim, ...countyFields(h) });
+      homeType: f.homeType, restonHomeId: h.id, driver: f.driver, sessionId: f.sessionId, test: f.sim, flagId: f.id, zone: h.zone, zip: h.z, ...county });
     drawFlags(); renderDriverStats(); persist();
     $("#rStatus").textContent = `🚩 Flagged ${h.a}`;
     return f;
@@ -374,7 +374,21 @@
     } catch { // static hosting / offline: this phone's data only
       aData = { sessions: sessions.filter(s => $("#aSim").checked || !s.sim).map(s => ({ id: s.id, driver: s.driver, zone: s.zone, sim: s.sim, status: s.status, startedAt: s.startedAt, endedAt: s.endedAt, activeMs: s.activeMs, distanceMi: +(s.distM / 1609.34).toFixed(2), segmentsVerified: new Set(s.segments).size, flags: s.flags.length, local: true })),
         flags: localFlags.filter(f => $("#aSim").checked || !f.sim), assign: ld("d4d.r.assign", {}), src: "this phone" }; }
-    renderAdmin();
+    renderAdmin(); loadSheetStatus();
+  }
+  async function loadSheetStatus() {
+    const el = $("#aSheetStatus"); if (!el) return;
+    try {
+      const r = await fetch("/api/sheets/status", { cache: "no-store" }); if (!r.ok) throw 0; const s = await r.json();
+      if (!s.configured) { el.innerHTML = `<span class="chip warn">Not connected</span><div class="hint">Flagging still works. Set GOOGLE_SHEET_WEBHOOK_URL on Render to send flagged homes to the Google Sheet for Brivity. Nothing is sent until then.</div>`; return; }
+      const bits = [];
+      if (s.hydrating) bits.push("Reading the sheet…");
+      if (s.pending) bits.push(s.pending + " update" + (s.pending === 1 ? "" : "s") + " sending");
+      if (s.lastOkAt) bits.push("Last contact " + new Date(s.lastOkAt).toLocaleString());
+      if (s.hydratedCount) bits.push("Restored " + s.hydratedCount + " from the sheet after startup");
+      if (s.lastError) bits.push("Last error: " + s.lastError);
+      el.innerHTML = `<span class="chip ${s.lastError ? "warn" : "ok"}">${s.lastError ? "Connected, last sync failed" : "Connected"}</span><div class="hint">${bits.join(" · ") || "Waiting for the first flagged home."} Test and simulated flags are not sent.</div>`;
+    } catch { el.textContent = "Sheet status unavailable. Flagging on this phone still works."; }
   }
   function renderAdmin() {
     const all = zoneStats(""), homesOnDriven = HOMES.filter(h => h.seg && isDriven(h.seg)).length;
@@ -459,6 +473,18 @@
   ["#aStreetQ", "#aStreetF", "#aStreetZone"].forEach(s => { const el = $(s); if (el) el.oninput = el.onchange = () => ready.then(renderStreetList); });
   $("#aSim") && ($("#aSim").onchange = () => ready.then(loadAdmin));
   on("#aRefresh", () => ready.then(loadAdmin)); on("#aExport", exportFlagsBatchLeads);
+  on("#aSheetSync", async () => {
+    const b = $("#aSheetSync"); if (!b || b.disabled) return; const label = b.textContent; b.disabled = true; b.textContent = "Syncing…";
+    try {
+      const props = APP().getProps().filter(p => !p.test);
+      for (const p of props) { try { await fetch("/api/flags", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...APP().flagPayload(p), skipSheet: true }) }); } catch {} }
+      const r = await fetch("/api/sheets/sync", { method: "POST" }); const j = await r.json();
+      if (!j.configured) alert("Google Sheet is not connected yet. Add GOOGLE_SHEET_WEBHOOK_URL on Render. Flagged homes are still saved.");
+      else if (!j.ok) alert("Sync failed: " + (j.error || "unknown error") + ". Flagged homes are still saved.");
+      else alert("Synced " + j.synced + " flagged home" + (j.synced === 1 ? "" : "s") + " to the Google Sheet" + (j.skipped ? " (" + j.skipped + " test or simulated left out)" : "") + ".");
+    } catch (e) { alert("Could not reach the server to sync. Flagged homes on this phone are unchanged."); }
+    finally { b.disabled = false; b.textContent = label; loadSheetStatus(); }
+  });
   on("#aClearSim", async () => { if (!confirm("Delete all SIMULATED sessions and flags (server + this phone)?")) return; try { await fetch("/api/sim", { method: "DELETE" }); } catch {}
     sessions = sessions.filter(s => !s.sim); localFlags = localFlags.filter(f => !f.sim); sv(K.flags, localFlags);
     tracker = COV.Tracker(INDEX, null); sessions.forEach(s => s.points.forEach(p => tracker.add(p[0], p[1], p[2], p[3]))); persist(); loadAdmin().then(recolorAll); drawFlags(); });

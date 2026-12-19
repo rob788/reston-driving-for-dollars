@@ -113,6 +113,10 @@
     <div class="card"><div class="big-label">Driver sessions</div><div id="aSessions"></div></div>
     <div class="card" id="aSignals"><div class="big-label">Distress signals</div><div class="hint">Loading…</div></div>
     <div class="card" id="aMail"></div>
+    <div class="card" id="aSheet"><div class="big-label">Google Sheet <span class="sub">Brivity</span></div>
+      <div id="aSheetStatus" class="hint">Checking Google Sheet…</div>
+      <button id="aSheetSync" class="btn btn-small" type="button" style="width:100%;margin-top:8px">Sync all to Google Sheet</button>
+      <div class="hint">Every flagged home is sent here automatically, one row per parcel. The sheet is the backup if Render restarts, and it feeds Ali's Brivity automation.</div></div>
     <div class="card"><div class="big-label">Flagged properties</div><button id="aExport" class="btn btn-small" style="width:100%;margin-bottom:8px">📤 Export flagged homes (CSV, optional)</button>
       <button id="aMailHouse" class="btn btn-small" style="width:100%;margin-bottom:8px">📬 Export mail-house list (full list)</button>
       <div class="hint" style="margin-bottom:8px">Mail-house list: every flagged home so far, with the owner name and the owner's mailing address, ready to upload to a print-and-mail company.</div><div id="aFlags"></div></div>
