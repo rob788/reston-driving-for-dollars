@@ -12,6 +12,7 @@ main{padding:12px 12px 96px}
 .row{display:flex;gap:10px;margin-bottom:10px}
 .btn{border:0;border-radius:14px;color:#fff;font-weight:800;font-size:18px;padding:16px;cursor:pointer;text-align:center;display:block}
 .btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.65;cursor:default}
 .btn-mic{flex:1;background:var(--blue);font-size:20px;min-height:68px}
 .btn-mic.listening{background:var(--red);animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.7}}
